@@ -329,4 +329,35 @@ with tab_money:
             "about half a percent are noise. Trust only what holds in the later period."
         )
 
+    with st.container(border=True):
+        section_title("Futures readings", "ql_futures_test", level=6)
+        ft = state.futures_test()
+        if ft.empty:
+            st.caption("No futures data yet. Run `psx flows update` on the laptop.")
+        else:
+            h = horizon if buckets is not None and not buckets.empty else 10
+            sub = ft[(ft["horizon"] == h) & (ft["reading"] != "AUC basis_z")]
+            aucs = ft[(ft["horizon"] == h) & (ft["reading"] == "AUC basis_z")]
+            table = sub.pivot_table(
+                index="reading", columns="period", values="excess_vs_usual", aggfunc="first"
+            )
+            counts = sub.pivot_table(
+                index="reading", columns="period", values="sessions", aggfunc="first"
+            )
+            show = pd.DataFrame(index=table.index)
+            for period in [p for p in ("Later", "Early", "All") if p in table.columns]:
+                show[f"{period} vs usual"] = table[period].map(_pct)
+                show[f"{period} sessions"] = counts[period].fillna(0).astype(int)
+            st.dataframe(show.reset_index(names="Reading"), hide_index=True, width="stretch")
+            if not aucs.empty:
+                st.caption(
+                    "AUC of the basis for a rise: "
+                    + ", ".join(
+                        f"{r['period']} {float(r['auc']):.3f}"
+                        for _, r in aucs.iterrows()
+                        if pd.notna(r["auc"])
+                    )
+                    + " (0.500 means no signal)."
+                )
+
 disclaimer()

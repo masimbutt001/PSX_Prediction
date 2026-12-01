@@ -16,6 +16,7 @@ from psx_predictor.dashboard.components.help import (
 )
 from psx_predictor.dashboard.components.jobs_panel import run_button
 from psx_predictor.dashboard.components.quant_figures import (
+    futures_chart,
     risk_cone_chart,
     smart_money_chart,
     vol_gauge,
@@ -379,6 +380,71 @@ with tab_money:
             "footprints, not who traded: pumps and retail rushes leave them too. See the "
             "Smart money test in the Quant lab for how the score has done."
         )
+
+    f1, f2 = st.columns([1.4, 1], gap="medium")
+    with f1, st.container(border=True):
+        section_title("Futures positioning", "sd_futures", level=6)
+        from psx_predictor.flows.futures import latest_positioning
+
+        fv = state.futures_view(symbol)
+        pos = latest_positioning(fv)
+        if not pos:
+            st.caption(
+                f"No futures data for {symbol}. Either it has no deliverable futures "
+                "contract, or `psx flows update` has not run yet."
+            )
+        else:
+            k1, k2, k3 = st.columns(3)
+            share = pos["fut_share"]
+            rel = pos["fut_share_rel"]
+            k1.metric(
+                "Futures share of volume",
+                "—" if share is None else f"{share:.0%}",
+                None if rel is None else f"{rel:.1f}x usual",
+                delta_color="off",
+            )
+            basis = pos["basis"]
+            z = pos["basis_z"]
+            k2.metric(
+                "Basis",
+                "—" if basis is None else f"{basis:+.2%}",
+                None if z is None else f"{z:+.1f} sd vs usual",
+                delta_color="off",
+            )
+            k3.metric("Reading", pos["reading"] or "—")
+            st.plotly_chart(
+                futures_chart(fv),
+                width="stretch",
+                config={"displaylogo": False, "modeBarButtonsToRemove": ["lasso2d", "select2d"]},
+            )
+            st.caption(
+                f"{pos['front_contract']} is the most active contract on {pos['date']}. "
+                "Green bars are leveraged buying, red bars leveraged selling. PSX publishes "
+                "no open interest, so this is volume and price only."
+            )
+    with f2, st.container(border=True):
+        section_title("Insider filings and buy-backs", "sd_insiders", level=6)
+        ev = state.insider_events(symbol)
+        if ev.empty:
+            st.caption(f"No insider filings or buy-back notices stored for {symbol}.")
+        else:
+            st.dataframe(
+                ev.head(12).rename(
+                    columns={
+                        "date": "Date",
+                        "kind": "Kind",
+                        "title": "Title",
+                        "document_url": "Filing",
+                    }
+                )[["Date", "Kind", "Title", "Filing"]],
+                hide_index=True,
+                width="stretch",
+                column_config={"Filing": st.column_config.LinkColumn(display_text="Open")},
+            )
+            st.caption(
+                "Filings are scanned forms, so open one to see who dealt, which way and how "
+                "many shares."
+            )
 with tab_risk:
     inline_help(
         "How far the price could plausibly move over the next month, and how jumpy it is now.",
