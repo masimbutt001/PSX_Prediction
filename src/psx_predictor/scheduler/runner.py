@@ -116,6 +116,36 @@ class DailyPipelineRunner:
                 error=err_msg,
             )
 
+    def _refresh_corporate_actions(self, symbols: list[str], max_age_days: float = 7.0) -> str:
+        """Re-fetch split, bonus and dividend history from Yahoo about once a week.
+
+        Best effort: a failure only logs a warning and the saved table stays in use.
+        """
+        from psx_predictor.processing.known_actions import (
+            actions_age_days,
+            fetch_yahoo_actions,
+            save_actions,
+        )
+
+        data_dir = self.paths["root"]
+        age = actions_age_days(data_dir)
+        if age is not None and age < max_age_days:
+            return ""
+        try:
+            table, missing = fetch_yahoo_actions(symbols)
+            if table.empty:
+                logger.warning("Yahoo returned no corporate actions; keeping the saved table.")
+                return ""
+            covered = sorted(set(table["symbol"]))
+            save_actions(table, data_dir, replace_symbols=covered)
+            note = f"corporate actions refreshed for {len(covered)} stocks"
+            if missing:
+                note += f" (none on Yahoo for {', '.join(missing)})"
+            return note
+        except Exception as exc:
+            logger.warning(f"Corporate actions refresh skipped: {exc}")
+            return ""
+
     def _step_update_prices(self, dry_run: bool) -> str:
         """Step 1: Fetch today's closing prices for all enabled stocks."""
         symbols = self._target_symbols or [s.symbol for s in self.config.get_enabled_stocks()]
@@ -123,6 +153,8 @@ class DailyPipelineRunner:
             return f"[DRY-RUN] Simulated price update for {len(symbols)} enabled stocks"
 
         from psx_predictor.processing.updater import IncrementalUpdater
+
+        actions_note = self._refresh_corporate_actions(symbols)
 
         # Default collector is CompositeCollector (SCSTrade -> Yahoo -> PSX DPS failover)
         updater = IncrementalUpdater(storage_paths=self.paths)
@@ -140,6 +172,8 @@ class DailyPipelineRunner:
             f"Updated {succeeded}/{res.total_symbols} stock price series "
             f"(+{res.total_records_added} rows)"
         )
+        if actions_note:
+            msg += f"; {actions_note}"
         if res.failed_symbols:
             failed = sorted(
                 s for s, r in res.symbol_results.items() if getattr(r, "status", "") == "FAILED"

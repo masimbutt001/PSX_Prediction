@@ -7,11 +7,16 @@ than `MAX_SESSION_GAP` from the previous close can only be a corporate action. T
 helpers record such gaps as `split_ratio` (shares after / shares before) so the
 standard backward adjustment in `compute_continuous_adjusted_close` handles them.
 
-Limit: small bonus issues (for example 10%) leave gaps inside the normal daily range
-and are not detected.
+Small bonus issues (for example 10%) leave gaps inside the normal daily range, so they
+cannot be inferred. Recorded actions (`processing.known_actions`, fetched from Yahoo
+Finance or entered by hand) fill that gap: each recorded split or bonus is pinned to the
+session whose opening gap matches it, and recorded cash dividends set
+`dividend_amount`, so `adjusted_close` becomes a total-return series.
 """
 
-from typing import Any
+import datetime as dt
+import os
+from typing import Any, Optional
 
 import numpy as np
 import pandas as pd
@@ -88,13 +93,155 @@ def infer_split_ratios(
     return out, events
 
 
-def apply_corporate_actions(
-    df: pd.DataFrame, max_gap: float = MAX_SESSION_GAP
-) -> tuple[pd.DataFrame, list[tuple[Any, float]]]:
-    """Infer missing splits, then recompute `adjusted_close` for splits and dividends.
+# A recorded split is pinned to the session (within this many of the recorded date)
+# whose opening gap best matches its ratio; Yahoo's dates can be a week early.
+PIN_WINDOW_SESSIONS = 10
+# Largest |log(gap / ratio)| still accepted as the action's gap (a normal day moves the
+# open by a few percent on top of the adjustment).
+PIN_TOLERANCE = 0.06
+# A recorded dividend above this share of the previous close is treated as bad data.
+MAX_DIVIDEND_YIELD = 0.30
 
-    Raw open/high/low/close stay as traded; only `split_ratio` and `adjusted_close`
-    change. Safe to run repeatedly: already-recorded ratios are not inferred twice.
+
+def _session_dates(df: pd.DataFrame) -> pd.Series:
+    return pd.to_datetime(df["trade_date"]).dt.date
+
+
+def apply_known_splits(
+    df: pd.DataFrame, known: pd.DataFrame
+) -> tuple[pd.DataFrame, list[tuple[Any, float]], list[str]]:
+    """Set `split_ratio` for recorded splits and bonus issues.
+
+    Each one is pinned to the session within PIN_WINDOW_SESSIONS of its recorded date
+    whose opening gap (previous close / open) is closest to the ratio; when no gap is
+    close enough, the first session on or after the recorded date is used.
+
+    Returns (copy of df, list of (trade_date, ratio) newly set, notes).
+    """
+    out = df.copy()
+    if "split_ratio" not in out.columns:
+        out["split_ratio"] = 1.0
+    out["split_ratio"] = out["split_ratio"].fillna(1.0).astype(float)
+    events: list[tuple[Any, float]] = []
+    notes: list[str] = []
+    if out.empty or known is None or known.empty:
+        return out, events, notes
+    splits = known[known["kind"] == "split"]
+    if splits.empty:
+        return out, events, notes
+
+    dates = _session_dates(out)
+    first, last = dates.iloc[0], dates.iloc[-1]
+    open_px = (out["open"] if "open" in out.columns else out["close"]).fillna(out["close"])
+    gap = out["close"].astype(float).shift(1) / open_px.astype(float)
+    for _, ev in splits.iterrows():
+        ratio = float(ev["value"])
+        day = ev["ex_date"]
+        if (
+            not np.isfinite(ratio)
+            or ratio <= 0
+            or day <= first
+            or day > last + dt.timedelta(days=7)
+        ):
+            continue
+        after = np.flatnonzero((dates >= day).to_numpy())
+        if len(after) == 0:
+            continue
+        p0 = int(after[0])
+        lo, hi = max(1, p0 - PIN_WINDOW_SESSIONS), min(len(out) - 1, p0 + PIN_WINDOW_SESSIONS)
+        window = list(range(lo, hi + 1))
+        # Already recorded (by an earlier run or by gap inference) somewhere near: done.
+        if any(abs(out["split_ratio"].iat[j] / ratio - 1.0) < 0.02 for j in window):
+            continue
+        errs = {
+            j: abs(np.log(gap.iat[j] / ratio))
+            for j in window
+            if np.isfinite(gap.iat[j])
+            and gap.iat[j] > 0
+            and abs(out["split_ratio"].iat[j] - 1.0) <= 1e-4
+        }
+        best = min(errs, key=lambda j: errs[j]) if errs else None
+        if best is not None and errs[best] <= PIN_TOLERANCE:
+            idx = best
+        else:
+            idx = p0
+            notes.append(
+                f"No price gap matched the recorded x{ratio:g} action of {day}; "
+                f"applied it on {dates.iat[p0]}."
+            )
+        out.iat[idx, out.columns.get_loc("split_ratio")] = ratio
+        events.append((out["trade_date"].iat[idx], ratio))
+    return out, events, notes
+
+
+def apply_known_dividends(df: pd.DataFrame, known: pd.DataFrame) -> tuple[pd.DataFrame, int]:
+    """Set `dividend_amount` (PKR per share as traded that day) for recorded dividends.
+
+    Yahoo divides old dividends by every later split, so a "current" basis amount is
+    multiplied back by the splits recorded on or after its date. Returns
+    (copy of df, number of sessions whose dividend changed).
+    """
+    out = df.copy()
+    if "dividend_amount" not in out.columns:
+        out["dividend_amount"] = 0.0
+    out["dividend_amount"] = out["dividend_amount"].fillna(0.0).astype(float)
+    if out.empty or known is None or known.empty:
+        return out, 0
+    divs = known[known["kind"] == "dividend"]
+    if divs.empty:
+        return out, 0
+    dates = _session_dates(out)
+    first, last = dates.iloc[0], dates.iloc[-1]
+    splits = (
+        out["split_ratio"].fillna(1.0).astype(float).to_numpy()
+        if "split_ratio" in out
+        else np.ones(len(out))
+    )
+    # later_splits[i] = product of split ratios on sessions i..end
+    later_splits = np.cumprod(splits[::-1])[::-1]
+    close = out["close"].astype(float).to_numpy()
+    target = np.zeros(len(out))
+    for _, ev in divs.iterrows():
+        day = ev["ex_date"]
+        if day <= first or day > last:
+            continue
+        i = int(np.flatnonzero((dates >= day).to_numpy())[0])
+        amount = float(ev["value"])
+        if str(ev.get("basis", "")) == "current":
+            amount *= float(later_splits[i])
+        prev = close[i - 1]
+        if (
+            not np.isfinite(amount)
+            or amount <= 0
+            or prev <= 0
+            or amount / prev > MAX_DIVIDEND_YIELD
+        ):
+            continue
+        target[i] += amount
+    current = out["dividend_amount"].to_numpy()
+    recorded = target > 0
+    changed = int((np.abs(current[recorded] - target[recorded]) > 1e-6).sum())
+    current = np.where(recorded, target, current)
+    out["dividend_amount"] = current
+    return out, changed
+
+
+def apply_corporate_actions(
+    df: pd.DataFrame,
+    max_gap: float = MAX_SESSION_GAP,
+    known: Optional[pd.DataFrame] = None,
+) -> tuple[pd.DataFrame, list[tuple[Any, float]]]:
+    """Apply recorded and inferred corporate actions, then recompute `adjusted_close`.
+
+    1. Recorded splits/bonus issues (``known``; by default read for the frame's symbol
+       from `processing.known_actions`) are pinned to their price gaps.
+    2. Remaining opening gaps beyond what PSX allows are inferred as splits.
+    3. Recorded cash dividends set `dividend_amount`.
+
+    Raw open/high/low/close stay as traded; only `split_ratio`, `dividend_amount` and
+    `adjusted_close` change. Safe to run repeatedly: nothing is applied twice. Returns
+    the frame and the splits newly set as (trade_date, ratio). The number of dividends
+    changed and any notes are in ``df.attrs["dividends_set"]`` / ``df.attrs["action_notes"]``.
     """
     from psx_predictor.processing.pipeline import compute_continuous_adjusted_close
 
@@ -103,13 +250,28 @@ def apply_corporate_actions(
     work = df.copy()
     if "trade_date" in work.columns and not work["trade_date"].is_monotonic_increasing:
         work = work.sort_values("trade_date").reset_index(drop=True)
-    work, events = infer_split_ratios(work, max_gap=max_gap)
+    use_recorded = os.environ.get("PSX_KNOWN_ACTIONS", "1") != "0"
+    if known is None and use_recorded and "symbol" in work.columns and "trade_date" in work:
+        from psx_predictor.processing.known_actions import load_known_actions
+
+        known = load_known_actions(str(work["symbol"].iloc[0]))
+    events: list[tuple[Any, float]] = []
+    notes: list[str] = []
+    div_changes = 0
+    if known is not None and not known.empty and "trade_date" in work.columns:
+        work, events, notes = apply_known_splits(work, known)
+    work, inferred = infer_split_ratios(work, max_gap=max_gap)
+    events.extend(inferred)
+    if known is not None and not known.empty and "trade_date" in work.columns:
+        work, div_changes = apply_known_dividends(work, known)
     has_splits = ((work["split_ratio"] - 1.0).abs() > 1e-4).any()
     has_divs = "dividend_amount" in work.columns and (work["dividend_amount"].fillna(0) > 0).any()
     if has_splits or has_divs:
         work["adjusted_close"] = compute_continuous_adjusted_close(work)
     elif "adjusted_close" not in work.columns:
         work["adjusted_close"] = work["close"]
+    work.attrs["dividends_set"] = div_changes
+    work.attrs["action_notes"] = notes
     return work, events
 
 

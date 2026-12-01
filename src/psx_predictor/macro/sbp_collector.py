@@ -152,8 +152,4 @@ class SBPMacroCollector:
 
     def fetch_all(self) -> list[MacroDataPoint]:
         """Collect all SBP and PBS macroeconomic data points."""
-        return (
-            self.fetch_policy_rates()
-            + self.fetch_kibor_rates()
-            + self.fetch_cpi_inflation()
-        )
+        return self.fetch_policy_rates() + self.fetch_kibor_rates() + self.fetch_cpi_inflation()

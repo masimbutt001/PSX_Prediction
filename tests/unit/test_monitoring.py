@@ -206,8 +206,7 @@ def test_data_feed_health_fresh_and_stale(tmp_path: Path) -> None:
 
     # Create fresh parquet for OGDC
     dates_fresh = [
-        (today - datetime.timedelta(days=i)).strftime("%Y-%m-%d")
-        for i in range(5, -1, -1)
+        (today - datetime.timedelta(days=i)).strftime("%Y-%m-%d") for i in range(5, -1, -1)
     ]
     fresh_df = pd.DataFrame(
         {

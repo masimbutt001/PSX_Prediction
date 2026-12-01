@@ -226,9 +226,9 @@ class Management(_Section):
 class AnalystView(_Section):
     broker: str
     date: Optional[datetime.date] = None
-    rating: Literal[
-        "BUY", "OVERWEIGHT", "HOLD", "NEUTRAL", "UNDERWEIGHT", "SELL", "UNKNOWN"
-    ] = "UNKNOWN"
+    rating: Literal["BUY", "OVERWEIGHT", "HOLD", "NEUTRAL", "UNDERWEIGHT", "SELL", "UNKNOWN"] = (
+        "UNKNOWN"
+    )
     target_price_pkr: Optional[float] = None
     source_ids: list[str] = Field(default_factory=list)
 

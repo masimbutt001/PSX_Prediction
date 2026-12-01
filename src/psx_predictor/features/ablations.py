@@ -100,9 +100,7 @@ class AblationStudyRunner:
 
         self.merger = MultiModalFeatureMerger(self.storage_paths)
 
-    def get_standard_ablation_configs(
-        self, available_columns: list[str]
-    ) -> list[AblationConfig]:
+    def get_standard_ablation_configs(self, available_columns: list[str]) -> list[AblationConfig]:
         """Generate the 5 standardized ablation configurations filtered by available columns."""
         avail_set = set(available_columns)
 
@@ -111,9 +109,7 @@ class AblationStudyRunner:
 
         # 2. Price + Relative Market (KSE-100)
         market_cols = [
-            c
-            for c in ["kse100_index", "kse100_return_1d", "rel_kse100_ret_1d"]
-            if c in avail_set
+            c for c in ["kse100_index", "kse100_return_1d", "rel_kse100_ret_1d"] if c in avail_set
         ]
         price_market_cols = sorted(list(set(tech_cols + market_cols)))
 
@@ -203,14 +199,10 @@ class AblationStudyRunner:
             List of AblationExperimentResult comparing each configuration.
         """
         clean_sym = symbol.strip().upper()
-        logger.info(
-            f"[{clean_sym}] Starting ablation study with {model_name} on {target_col}..."
-        )
+        logger.info(f"[{clean_sym}] Starting ablation study with {model_name} on {target_col}...")
 
         # 1. Load or build combined multi-modal dataset
-        combined_path = (
-            self.storage_paths["features_combined"] / f"{clean_sym}_combined.parquet"
-        )
+        combined_path = self.storage_paths["features_combined"] / f"{clean_sym}_combined.parquet"
         if not combined_path.exists():
             logger.info(f"[{clean_sym}] Combined features not found. Merging modalities...")
             df = self.merger.merge_symbol(clean_sym, save=True)
@@ -292,11 +284,7 @@ class AblationStudyRunner:
             )
 
             # Deltas relative to Price Only baseline
-            if (
-                baseline_acc is None
-                or baseline_sharpe is None
-                or baseline_return is None
-            ):
+            if baseline_acc is None or baseline_sharpe is None or baseline_return is None:
                 baseline_acc = clf_metrics.accuracy
                 baseline_sharpe = trade_metrics.sharpe_ratio
                 baseline_return = trade_metrics.total_return

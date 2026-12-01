@@ -141,6 +141,18 @@ class SwingBacktestResult:
         closed = [t.r_multiple for t in self.trades if t.exit_date is not None]
         return float(np.mean(closed)) if closed else 0.0
 
+    def periods(self, split_date: Optional[dt.date] = None) -> dict[str, Any]:
+        """Early vs later period, each against buy-and-hold (see `backtesting.periods`)."""
+        from psx_predictor.backtesting.periods import split_summary
+
+        return split_summary(
+            self.simulation.equity_curve,
+            self.benchmark.equity_curve,
+            self.simulation.initial_cash,
+            split_date=split_date,
+            trade_entry_dates=[t.entry_date for t in self.trades],
+        )
+
     def summary(self) -> dict[str, Any]:
         m, b = self.metrics, self.benchmark_metrics
         return {
@@ -241,11 +253,15 @@ def prepare_swing_frame(prices: pd.DataFrame) -> pd.DataFrame:
     if "symbol" not in df.columns:
         df["symbol"] = "ASSET"
     df, actions = apply_corporate_actions(df)
+    action_notes = list(df.attrs.get("action_notes", []))
+    dividends = int((df["dividend_amount"].fillna(0) > 0).sum()) if "dividend_amount" in df else 0
     df = adjusted_ohlcv(df)
     df["adjusted_close"] = df["close"]
     # Indicators are always recomputed so they match the adjusted prices.
     df = compute_all_technical_features(df)
     df.attrs["actions"] = actions
+    df.attrs["action_notes"] = action_notes
+    df.attrs["dividends"] = dividends
     df["avg_traded_value_20"] = (
         (df["close"] * df["volume"]).rolling(window=20, min_periods=20).mean()
     )
@@ -426,6 +442,12 @@ def run_swing_backtest(
         notes.append(
             f"Prices before {day} adjusted for a split or bonus issue (1 share became "
             f"{ratio:g}) missing from the stored data."
+        )
+    notes.extend(full.attrs.get("action_notes", []))
+    if full.attrs.get("dividends", 0):
+        notes.append(
+            f"Prices are adjusted for {full.attrs['dividends']} cash dividends, so the "
+            "strategy and buy-and-hold both earn the dividends paid while they hold."
         )
     windows = blackout_windows or []
     use_market = config.use_market_filter and market_filter is not None

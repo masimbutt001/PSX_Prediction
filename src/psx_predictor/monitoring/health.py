@@ -235,9 +235,8 @@ class SystemHealthMonitor:
         status = HealthStatus.HEALTHY
         if cal_report.status == CalibrationStatus.SEVERE_MISCALIBRATION:
             status = HealthStatus.CRITICAL
-        elif (
-            cal_report.status == CalibrationStatus.MODERATE_MISCALIBRATION
-            or (audit_summary.resolved_records >= 10 and audit_summary.hit_rate < 0.45)
+        elif cal_report.status == CalibrationStatus.MODERATE_MISCALIBRATION or (
+            audit_summary.resolved_records >= 10 and audit_summary.hit_rate < 0.45
         ):
             status = HealthStatus.DEGRADED
 

@@ -150,8 +150,7 @@ def build_research_features(
     """
     ordered = sorted(reports, key=lambda r: r.research_date)
     rows = [
-        _row_for_session(ordered, _to_date(d), half_life_days, max_age_days)
-        for d in session_dates
+        _row_for_session(ordered, _to_date(d), half_life_days, max_age_days) for d in session_dates
     ]
     return pd.DataFrame(rows, columns=RESEARCH_FEATURE_COLUMNS)
 
@@ -164,9 +163,7 @@ def research_context_for_date(
 ) -> dict[str, Any]:
     """Human-facing summary of the research that applies to a session (empty if none)."""
     day = _to_date(session)
-    known = sorted(
-        (r for r in reports if r.research_date <= day), key=lambda r: r.research_date
-    )
+    known = sorted((r for r in reports if r.research_date <= day), key=lambda r: r.research_date)
     if not known:
         return {}
     latest = known[-1]

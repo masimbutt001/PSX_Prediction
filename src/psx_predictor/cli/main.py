@@ -1,5 +1,6 @@
 """Main entrypoint for the PSX Predictor Typer CLI."""
 
+import datetime
 import json
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Optional
@@ -726,6 +727,78 @@ def data_update(
         raise typer.Exit(code=1)
 
 
+@data_app.command("corporate-actions")
+def data_corporate_actions(
+    symbols: Annotated[
+        Optional[str],
+        typer.Option(
+            "--symbols",
+            "-s",
+            help="Comma-separated symbols (default: every stock in the universe)",
+        ),
+    ] = None,
+    show: Annotated[
+        bool,
+        typer.Option("--show", help="Only list the saved actions; do not fetch"),
+    ] = False,
+) -> None:
+    """Fetch split, bonus and dividend history from Yahoo Finance and save it locally.
+
+    Prices are adjusted with it the next time features, backtests or updates read them.
+    The daily pipeline also refreshes it about once a week.
+    """
+    from psx_predictor.processing.known_actions import (
+        fetch_yahoo_actions,
+        load_known_actions,
+        save_actions,
+    )
+
+    cfg = load_config()
+    syms = (
+        [s.strip().upper() for s in symbols.split(",") if s.strip()]
+        if symbols
+        else [s.symbol for s in cfg.stocks]
+    )
+    if not show:
+        with console.status(f"Fetching corporate actions for {len(syms)} stocks from Yahoo..."):
+            fetched, missing = fetch_yahoo_actions(syms)
+        if fetched.empty:
+            console.print(
+                "[bold red]Yahoo returned nothing; the saved table is unchanged.[/bold red]"
+            )
+            raise typer.Exit(code=1)
+        covered = sorted(set(fetched["symbol"]))
+        path = save_actions(fetched, Path(cfg.settings.data_dir), replace_symbols=covered)
+        console.print(
+            f"[green]Saved {len(fetched)} actions for {len(covered)} stocks to {path}[/green]"
+        )
+        if missing:
+            console.print(
+                f"[yellow]Yahoo has nothing for {', '.join(missing)}. Add their bonus issues "
+                "and dividends by hand in config/corporate_actions.yaml if needed.[/yellow]"
+            )
+
+    table = Table(title="Recorded corporate actions", box=box.ROUNDED)
+    for col in ("Stock", "Splits / bonus issues", "Dividends", "Latest dividend", "Sources"):
+        table.add_column(col, justify="left")
+    for sym in syms:
+        acts = load_known_actions(sym, Path(cfg.settings.data_dir))
+        splits = acts[acts["kind"] == "split"]
+        divs = acts[acts["kind"] == "dividend"]
+        split_txt = ", ".join(
+            f"{d} x{v:g}" for d, v in zip(splits["ex_date"], splits["value"], strict=True)
+        )
+        last_div = f"{divs['ex_date'].iloc[-1]} ({divs['value'].iloc[-1]:g})" if len(divs) else "-"
+        table.add_row(
+            sym,
+            split_txt or "-",
+            str(len(divs)),
+            last_div,
+            ", ".join(sorted(set(acts["source"]))) or "none",
+        )
+    console.print(table)
+
+
 @features_app.command("build")
 def features_build(
     symbols: Annotated[
@@ -874,9 +947,7 @@ def features_merge(
             if st == "SUCCESS"
             else "N/A"
         )
-        span_str = (
-            f"{res['start_date']} -> {res['end_date']}" if res.get("start_date") else "N/A"
-        )
+        span_str = f"{res['start_date']} -> {res['end_date']}" if res.get("start_date") else "N/A"
 
         table.add_row(
             sym,
@@ -1144,13 +1215,28 @@ def backtest_command(
             help="Logistic only: trade only when P(up) is outside 0.5 +/- band (default 0.05)",
         ),
     ] = 0.05,
+    oos_from: Annotated[
+        Optional[str],
+        typer.Option(
+            "--oos-from",
+            help="Swing only: first date of the later (out-of-sample) period, YYYY-MM-DD "
+            "(default: the last 30% of each stock's sessions)",
+        ),
+    ] = None,
 ) -> None:
     """Simulate trading strategy with realistic PSX transaction frictions and circuit locks."""
     from psx_predictor.backtesting.metrics import display_backtest_report
     from psx_predictor.backtesting.runner import BacktestRunner
 
     if strategy.strip().lower() == "swing":
-        _swing_backtest_cli(symbol, all_symbols, initial_cash, rf_rate)
+        split = None
+        if oos_from:
+            try:
+                split = datetime.date.fromisoformat(oos_from)
+            except ValueError as exc:
+                console.print("[bold red]--oos-from must be a date like 2025-06-01.[/bold red]")
+                raise typer.Exit(code=1) from exc
+        _swing_backtest_cli(symbol, all_symbols, initial_cash, rf_rate, split)
         return
     if not symbol:
         console.print("[bold red]--symbol is required for this strategy.[/bold red]")
@@ -1189,7 +1275,11 @@ def backtest_command(
 
 
 def _swing_backtest_cli(
-    symbol: Optional[str], all_symbols: bool, initial_cash: float, rf_rate: float
+    symbol: Optional[str],
+    all_symbols: bool,
+    initial_cash: float,
+    rf_rate: float,
+    oos_from: Optional[datetime.date] = None,
 ) -> None:
     """Backtest the swing pullback strategy on processed prices and print a summary."""
     from psx_predictor.backtesting.swing import (
@@ -1230,9 +1320,13 @@ def _swing_backtest_cli(
         "B&H return",
         "B&H max DD",
         "In market",
+        "Later from",
+        "Later return",
+        "Later B&H",
     ):
-        table.add_column(col, justify="left" if col in ("Stock", "From") else "right")
+        table.add_column(col, justify="left" if col in ("Stock", "From", "Later from") else "right")
     notes: set[str] = set()
+    later: list[tuple[float, float]] = []
     for sym in symbols:
         prices = _read(paths["processed_prices"] / f"{sym}.parquet")
         if prices.empty or "trade_date" not in prices.columns:
@@ -1251,6 +1345,9 @@ def _swing_backtest_cli(
             console.print(f"[yellow]{sym}: {exc}[/yellow]")
             continue
         s = res.summary()
+        p = res.periods(oos_from)
+        if p:
+            later.append((p["later_return"], p["later_bh_return"]))
         table.add_row(
             sym,
             str(res.simulation.equity_curve["trade_date"].iloc[0]),
@@ -1262,10 +1359,22 @@ def _swing_backtest_cli(
             f"{s['bh_return']:+.1%}",
             f"{s['bh_max_drawdown']:.1%}",
             f"{s['exposure']:.0%}",
+            str(p.get("split_date", "-")),
+            f"{p['later_return']:+.1%}" if p else "-",
+            f"{p['later_bh_return']:+.1%}" if p else "-",
         )
         for n in res.notes:
             notes.add(f"{sym}: {n}" if "adjusted" in n or "still open" in n else n)
     console.print(table)
+    if later:
+        wins = sum(1 for strat, bh in later if strat > bh)
+        avg_s = sum(x for x, _ in later) / len(later)
+        avg_b = sum(y for _, y in later) / len(later)
+        console.print(
+            f"Later period (out of sample): the strategy beat buy-and-hold on "
+            f"[bold]{wins} of {len(later)}[/bold] stocks; average return "
+            f"[bold]{avg_s:+.1%}[/bold] vs buy-and-hold [bold]{avg_b:+.1%}[/bold]."
+        )
     for n in sorted(notes):
         console.print(f"[dim]- {n}[/dim]")
 
@@ -2183,9 +2292,7 @@ def schedule_run_daily(
         only_steps = [DailyPipelineStep(s) for s in step]
 
     parsed_symbols = (
-        [s.strip().upper() for s in symbols.split(",") if s.strip()]
-        if symbols
-        else None
+        [s.strip().upper() for s in symbols.split(",") if s.strip()] if symbols else None
     )
     runner = DailyPipelineRunner(console=console)
     if catch_up:
@@ -2309,9 +2416,7 @@ def health_check(
     from psx_predictor.monitoring.health import HealthStatus, SystemHealthMonitor
 
     parsed_symbols = (
-        [s.strip().upper() for s in symbols.split(",") if s.strip()]
-        if symbols
-        else None
+        [s.strip().upper() for s in symbols.split(",") if s.strip()] if symbols else None
     )
 
     monitor = SystemHealthMonitor()
@@ -2473,9 +2578,7 @@ def health_drift(
             f"Model retraining is recommended.[/bold red]"
         )
     else:
-        console.print(
-            f"\n[bold green]Feature distributions for {sym} are stable.[/bold green]"
-        )
+        console.print(f"\n[bold green]Feature distributions for {sym} are stable.[/bold green]")
 
 
 def _research_store() -> "ResearchStore":
@@ -2500,9 +2603,7 @@ def research_list(
     store = _research_store()
     files = store.scan(symbol)
     if not files:
-        console.print(
-            f"[dim yellow]No research files found in {store.research_dir}.[/dim yellow]"
-        )
+        console.print(f"[dim yellow]No research files found in {store.research_dir}.[/dim yellow]")
         return
 
     table = Table(title=f"Research files ({store.research_dir})", box=box.ROUNDED)
@@ -2591,5 +2692,3 @@ def research_show(
 
 if __name__ == "__main__":
     app()
-
-

@@ -102,9 +102,7 @@ class MultiModalFeatureMerger:
         logger.info(f"[{clean_sym}] Starting multi-modal point-in-time feature merge...")
 
         # 1. Load or build technical features with supervised targets
-        tech_path = (
-            self.storage_paths["features_technical"] / f"{clean_sym}_tech_features.parquet"
-        )
+        tech_path = self.storage_paths["features_technical"] / f"{clean_sym}_tech_features.parquet"
         if not tech_path.exists():
             logger.info(f"[{clean_sym}] Technical features not found at {tech_path}. Building...")
             df_tech = self.tech_builder.build_for_symbol(clean_sym, save=True, with_targets=True)
@@ -306,12 +304,8 @@ class MultiModalFeatureMerger:
                 # Count features per modality
                 news_count = sum(1 for c in NEWS_FEATURE_COLUMNS if c in merged_df.columns)
                 macro_count = sum(1 for c in MACRO_FEATURE_COLUMNS if c in merged_df.columns)
-                inter_count = sum(
-                    1 for c in INTERACTION_FEATURE_COLUMNS if c in merged_df.columns
-                )
-                research_count = sum(
-                    1 for c in RESEARCH_FEATURE_COLUMNS if c in merged_df.columns
-                )
+                inter_count = sum(1 for c in INTERACTION_FEATURE_COLUMNS if c in merged_df.columns)
+                research_count = sum(1 for c in RESEARCH_FEATURE_COLUMNS if c in merged_df.columns)
                 tech_count = len(merged_df.columns) - (
                     news_count + macro_count + inter_count + research_count
                 )

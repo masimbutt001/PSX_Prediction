@@ -287,7 +287,6 @@ def test_catch_up_runs_pipeline_once(tmp_path: Path, offline_network: Any) -> No
     assert len(runner.log_file.read_text(encoding="utf-8").splitlines()) == 1
 
 
-
 def test_kse100_falls_back_to_psx_data_portal(monkeypatch: pytest.MonkeyPatch) -> None:
     """If Yahoo has no KSE-100 data, the index comes from the PSX Data Portal."""
     import yfinance
@@ -295,8 +294,10 @@ def test_kse100_falls_back_to_psx_data_portal(monkeypatch: pytest.MonkeyPatch) -
     monkeypatch.setattr(yfinance, "Ticker", _FailingTicker)
     requested: list[str] = []
     # 2026-11-19 and 2026-11-20 at 00:00 PKT, as DPS stamps sessions
-    rows = [[1795028400, 160000.0, 161000.0, 159500.0, 160500.0, 1000],
-            [1795114800, 160500.0, 162000.0, 160000.0, 161800.0, 1200]]
+    rows = [
+        [1795028400, 160000.0, 161000.0, 159500.0, 160500.0, 1000],
+        [1795114800, 160500.0, 162000.0, 160000.0, 161800.0, 1200],
+    ]
 
     def fake_fetch(self: Any, symbol: str, start: Any, end: Any) -> Any:
         requested.append(symbol)
@@ -335,9 +336,7 @@ class _NoKse100Ticker(_FakeTicker):
         return super().history(start, end, **kwargs)
 
 
-def test_macro_step_passes_without_kse100(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_macro_step_passes_without_kse100(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """A missing KSE-100 day is a warning, while missing USD/PKR or Brent still fails the step."""
     import yfinance
 

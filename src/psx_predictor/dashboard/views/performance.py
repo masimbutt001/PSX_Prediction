@@ -5,6 +5,7 @@ import pandas as pd
 import streamlit as st
 
 from psx_predictor.backtesting.metrics import calculate_backtest_metrics
+from psx_predictor.backtesting.periods import split_summary
 from psx_predictor.backtesting.simulator import BacktestSimulator, TransactionCostModel
 from psx_predictor.backtesting.swing import (
     STRATEGY_NAME as SWING,
@@ -50,9 +51,7 @@ with tab_live:
         section_title("Yesterday's calls vs. today's result", "pf_daily_calls")
         sessions = data.call_sessions(preds)
         if sessions.empty:
-            st.caption(
-                "No predictions logged yet. The daily run makes calls for the next session."
-            )
+            st.caption("No predictions logged yet. The daily run makes calls for the next session.")
         else:
             labels = {}
             for _, srow in sessions.iterrows():
@@ -236,6 +235,50 @@ with tab_live:
                 )
 
 
+def _period_table(
+    strategy_curve: pd.DataFrame,
+    bench_curve: pd.DataFrame,
+    cash: float,
+    entry_dates: list,  # type: ignore[type-arg]
+) -> None:
+    """Early vs later period, strategy against buy-and-hold over the same sessions."""
+    p = split_summary(strategy_curve, bench_curve, cash, trade_entry_dates=entry_dates)
+    with st.container(border=True):
+        section_title("Early vs later period", "bt_periods", level=6)
+        if not p:
+            st.caption("Not enough sessions to split the backtest into two periods.")
+            return
+        first = str(pd.to_datetime(strategy_curve["trade_date"]).dt.date.iloc[0])
+        last = str(pd.to_datetime(strategy_curve["trade_date"]).dt.date.iloc[-1])
+        table = pd.DataFrame(
+            [
+                {
+                    "Period": "Early (rules tuned here)",
+                    "Sessions": f"{first} to before {p['split_date']}",
+                    "Strategy": p["early_return"] * 100,
+                    "Buy and hold": p["early_bh_return"] * 100,
+                    "Trades": p["early_trades"],
+                },
+                {
+                    "Period": "Later (the honest test)",
+                    "Sessions": f"{p['split_date']} to {last}",
+                    "Strategy": p["later_return"] * 100,
+                    "Buy and hold": p["later_bh_return"] * 100,
+                    "Trades": p["later_trades"],
+                },
+            ]
+        )
+        pct = st.column_config.NumberColumn(format="%+.1f%%")
+        st.dataframe(
+            table,
+            hide_index=True,
+            width="stretch",
+            column_config={"Strategy": pct, "Buy and hold": pct},
+        )
+        verdict = "beat" if p["later_beats_bh"] else "did not beat"
+        st.caption(f"In the later period the strategy {verdict} buy-and-hold.")
+
+
 def _swing_inputs(sym: str) -> tuple[list, object]:  # type: ignore[type-arg]
     """Results/dividend blackout windows for `sym` and the KSE-100 trend filter."""
     news = state.news(None, 100_000)
@@ -261,6 +304,7 @@ def _universe_table(cfg: SwingStrategyConfig, cash: float, rf: float) -> list[di
             risk_free_rate=rf,
         )
         s = r.summary()
+        p = r.periods()
         rows.append(
             {
                 "Stock": other,
@@ -271,6 +315,8 @@ def _universe_table(cfg: SwingStrategyConfig, cash: float, rf: float) -> list[di
                 "Max drawdown": s["max_drawdown"] * 100,
                 "Buy and hold": s["bh_return"] * 100,
                 "B&H drawdown": s["bh_max_drawdown"] * 100,
+                "Later return": p.get("later_return", float("nan")) * 100,
+                "Later B&H": p.get("later_bh_return", float("nan")) * 100,
             }
         )
     return rows
@@ -338,6 +384,12 @@ def render_swing(
     for note in res.notes:
         st.caption(f":material/info: {note}")
     st.write("")
+    _period_table(
+        res.simulation.equity_curve,
+        res.benchmark.equity_curve,
+        cash,
+        [t.entry_date for t in res.trades],
+    )
     with st.container(border=True):
         section_title(f"{sym} · portfolio value", "bt_equity")
         st.plotly_chart(
@@ -409,6 +461,8 @@ def render_swing(
                     "Max drawdown": pct,
                     "Buy and hold": pct,
                     "B&H drawdown": pct,
+                    "Later return": pct,
+                    "Later B&H": pct,
                 },
             )
         else:
@@ -553,6 +607,12 @@ with tab_bt:
             ],
         )
         st.write("")
+        _period_table(
+            result.equity_curve,
+            bench.equity_curve,
+            float(cash),
+            [t.trade_date for t in result.trades if str(getattr(t.side, "value", t.side)) == "BUY"],
+        )
         with st.container(border=True):
             section_title(f"{sym} · portfolio value", "bt_equity")
             st.plotly_chart(

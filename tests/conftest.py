@@ -8,6 +8,12 @@ from typer.testing import CliRunner
 from psx_predictor.config.schema import AppConfig, SettingsConfig, StockConfig
 
 
+@pytest.fixture(autouse=True)
+def _no_recorded_corporate_actions(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep tests independent of any corporate actions saved in the local data folder."""
+    monkeypatch.setenv("PSX_KNOWN_ACTIONS", "0")
+
+
 @pytest.fixture
 def cli_runner() -> CliRunner:
     """Provide a Typer CLI test runner."""

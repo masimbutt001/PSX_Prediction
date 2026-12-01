@@ -581,6 +581,21 @@ HELP: dict[str, HelpTopic] = {
         **How to read it:** it shows whether the rules work broadly or only on one stock. A
         rule that wins on one stock but loses on most is probably luck. Compare **Return** with
         **Buy and hold**, and **Max drawdown** with **B&H drawdown**, row by row.
+        **Later return** and **Later B&H** cover only the last 30% of each stock's sessions,
+        the part that matters most (see "Early vs later period").
+        """,
+    ),
+    "bt_periods": _t(
+        "Early vs later period",
+        """
+        **What it is:** the same backtest cut in two. The early period is the first 70% of
+        the sessions, the later period the last 30%. Each shows the strategy's return and
+        buy-and-hold's return over exactly the same sessions.
+
+        **Why it matters:** rules are chosen by looking at past charts, so they tend to fit
+        the past well. The later period is the fairer test: if the strategy only wins early
+        and loses later, its edge was probably luck. When many strategies are compared, trust
+        the ones that also beat buy-and-hold in the later period.
         """,
     ),
     # ---------------------------------------------------------------- research
