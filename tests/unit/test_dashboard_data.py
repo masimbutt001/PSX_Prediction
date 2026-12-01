@@ -266,3 +266,17 @@ def test_session_calls_joins_closes_and_results(preds: pd.DataFrame) -> None:
     right_first = data.session_calls(preds, "2026-11-19")
     assert list(right_first["Result"]) == ["Right"]
     assert np.isnan(right_first.iloc[0]["Previous close"])
+
+
+def test_indicator_tally_counts_bullish_and_bearish(monkeypatch: pytest.MonkeyPatch) -> None:
+    rows = [
+        {"Indicator": "A", "Reading": "Bullish", "Detail": ""},
+        {"Indicator": "B", "Reading": "Bullish", "Detail": ""},
+        {"Indicator": "C", "Reading": "Bearish", "Detail": ""},
+        {"Indicator": "D", "Reading": "Not today", "Detail": ""},
+        {"Indicator": "E", "Reading": "No squeeze", "Detail": ""},
+    ]
+    monkeypatch.setattr(data, "signal_summary", lambda ind: rows)
+    assert data.indicator_tally(pd.DataFrame({"x": [1]})) == (2, 1)
+    monkeypatch.setattr(data, "signal_summary", lambda ind: [])
+    assert data.indicator_tally(pd.DataFrame()) == (0, 0)

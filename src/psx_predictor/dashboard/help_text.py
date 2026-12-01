@@ -127,7 +127,17 @@ HELP: dict[str, HelpTopic] = {
         - **30 sessions:** a tiny line of the last 30 closes, to see the trend at a glance.
         - **Signal:** BUY, HOLD or SELL for the next session.
         - **Chance of UP:** the model's probability that the next close is higher.
+        - **Smart money:** the accumulation (plus) or distribution (minus) score from
+          -100 to +100, and its reading. Coloured when it is beyond 15 either way.
+        - **Indicators:** how many of the Chart signals on the Stock page read bullish and
+          bearish on the latest session (Heikin-Ashi, Parabolic SAR, Awesome Oscillator
+          and the candlestick and chart patterns).
         - **Research:** the stance from your newest research file, if there is one.
+
+        **Only the Signal comes from the model.** The smart money and indicator columns are
+        shown beside it, not fed into it, because none of them has shown a lasting edge in
+        testing. Read them as a second opinion: a BUY with accumulation and mostly bullish
+        indicators has more behind it than one without.
 
         **How to use it:** filter by signal with the buttons on the right and by sector with
         the chips. Filters combine. Click a row to open that stock. **Export CSV** saves the
