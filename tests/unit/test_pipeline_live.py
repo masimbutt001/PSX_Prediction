@@ -151,6 +151,10 @@ def test_live_pipeline_runs_all_six_steps(tmp_path: Path, offline_network: Any) 
     predictions = read_parquet(paths["predictions"] / "predictions.parquet")
     assert list(predictions["symbol"].unique()) == ["OGDC"]
 
+    # First run ever, so the weekly retrain ran and saved the models
+    assert (paths["models"] / "OGDC" / "xgboost.joblib").exists()
+    assert runner.last_retrain_date() is not None
+
 
 def test_skip_non_trading_days(tmp_path: Path) -> None:
     """The scheduled run does nothing on weekends and PSX holidays."""

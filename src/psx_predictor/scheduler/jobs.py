@@ -17,6 +17,7 @@ class DailyPipelineStep(str, Enum):
     BUILD_FEATURES = "build_features"
     GENERATE_PREDICTIONS = "generate_predictions"
     AUDIT_PREDICTIONS = "audit_predictions"
+    RETRAIN_MODELS = "retrain_models"  # weekly: runs only when retrain_due() says so
 
 
 @dataclass
@@ -71,6 +72,22 @@ EOD_RUN_TIME_FRI = datetime.time(17, 0)
 
 # A catch-up run retries a failed day at most this many times.
 MAX_RUNS_PER_DAY = 3
+
+# The saved models in data/models are refreshed once a week, on the Friday run.
+RETRAIN_WEEKDAY = 4  # Friday
+
+
+def retrain_due(today: datetime.date, last_retrain: Optional[datetime.date]) -> bool:
+    """Whether the weekly model refresh should run today.
+
+    Due when the models were never retrained by the pipeline, or when the last retrain was
+    before the most recent Friday. A missed Friday (holiday, laptop off) is made up on the
+    next run, and the following refresh still lands on Friday.
+    """
+    if last_retrain is None:
+        return True
+    last_friday = today - datetime.timedelta(days=(today.weekday() - RETRAIN_WEEKDAY) % 7)
+    return last_retrain < last_friday
 
 
 def eod_run_time(day: datetime.date) -> datetime.time:
