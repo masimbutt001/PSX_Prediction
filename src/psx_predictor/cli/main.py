@@ -3,7 +3,7 @@
 import datetime
 import json
 from pathlib import Path
-from typing import TYPE_CHECKING, Annotated, Optional
+from typing import TYPE_CHECKING, Annotated, Any, Optional
 
 import pandas as pd
 import typer
@@ -1187,14 +1187,19 @@ def backtest_command(
         typer.Option(
             "--strategy",
             help=(
-                "Trading strategy: 'swing' (rule-based pullback swing trades), "
-                "'sma_crossover', 'naive_persistence', or 'logistic'"
+                "Trading strategy: 'compare' (every library strategy plus swing, all "
+                "stocks), 'swing', a library strategy (ma_crossover, macd, ao_saucer, "
+                "heikin_ashi, psar, bb_w_bottom, rsi_pattern, candle_reversal, "
+                "dual_thrust, momentum_1d), or the model-based 'sma_crossover', "
+                "'naive_persistence', 'logistic'"
             ),
         ),
     ] = "sma_crossover",
     all_symbols: Annotated[
         bool,
-        typer.Option("--all", help="Swing strategy only: backtest every stock in the universe"),
+        typer.Option(
+            "--all", help="Swing and library strategies: backtest every stock in the universe"
+        ),
     ] = False,
     initial_cash: Annotated[
         float,
@@ -1229,16 +1234,21 @@ def backtest_command(
     """Simulate trading strategy with realistic PSX transaction frictions and circuit locks."""
     from psx_predictor.backtesting.metrics import display_backtest_report
     from psx_predictor.backtesting.runner import BacktestRunner
+    from psx_predictor.backtesting.strategies import STRATEGIES
 
-    if strategy.strip().lower() == "swing":
-        split = None
-        if oos_from:
-            try:
-                split = datetime.date.fromisoformat(oos_from)
-            except ValueError as exc:
-                console.print("[bold red]--oos-from must be a date like 2025-06-01.[/bold red]")
-                raise typer.Exit(code=1) from exc
+    strat_key = strategy.strip().lower()
+    split = None
+    if oos_from:
+        try:
+            split = datetime.date.fromisoformat(oos_from)
+        except ValueError as exc:
+            console.print("[bold red]--oos-from must be a date like 2025-06-01.[/bold red]")
+            raise typer.Exit(code=1) from exc
+    if strat_key == "swing":
         _swing_backtest_cli(symbol, all_symbols, initial_cash, rf_rate, split)
+        return
+    if strat_key == "compare" or strat_key in STRATEGIES:
+        _library_backtest_cli(strat_key, symbol, all_symbols, initial_cash, rf_rate, split)
         return
     if not symbol:
         console.print("[bold red]--symbol is required for this strategy.[/bold red]")
@@ -1379,6 +1389,148 @@ def _swing_backtest_cli(
         )
     for n in sorted(notes):
         console.print(f"[dim]- {n}[/dim]")
+
+
+def _library_backtest_cli(
+    strat_key: str,
+    symbol: Optional[str],
+    all_symbols: bool,
+    initial_cash: float,
+    rf_rate: float,
+    oos_from: Optional[datetime.date] = None,
+) -> None:
+    """Backtest one library strategy, or compare all of them, on processed prices."""
+    from psx_predictor.backtesting.strategies import (
+        STRATEGIES,
+        compare_strategies,
+        summarize_comparison,
+    )
+    from psx_predictor.backtesting.swing import blackout_windows_from_news, market_uptrend
+
+    cfg = load_config()
+    paths = get_storage_paths(cfg.settings.data_dir)
+    compare = strat_key == "compare"
+    if all_symbols or (compare and not symbol):
+        symbols = [s.symbol for s in cfg.stocks]
+    elif symbol:
+        symbols = [symbol.strip().upper()]
+    else:
+        console.print("[bold red]Pass --symbol SYMBOL or --all.[/bold red]")
+        raise typer.Exit(code=1)
+
+    def _read(path: Path) -> pd.DataFrame:
+        try:
+            return read_parquet(path) if path.exists() else pd.DataFrame()
+        except Exception:
+            return pd.DataFrame()
+
+    prices = {s: _read(paths["processed_prices"] / f"{s}.parquet") for s in symbols}
+    missing = sorted(s for s, df in prices.items() if df.empty)
+    if missing:
+        console.print(f"[yellow]No processed prices for {', '.join(missing)}; skipped.[/yellow]")
+    news = _read(paths["processed_news"] / "news_signals.parquet")
+    market = market_uptrend(_read(paths["processed_macro"] / "macro_daily.parquet"))
+
+    def swing_inputs(sym: str) -> dict[str, Any]:
+        return {"blackout_windows": blackout_windows_from_news(news, sym), "market_filter": market}
+
+    keys = list(STRATEGIES) if compare else [strat_key]
+    with console.status(f"Backtesting {len(keys)} strateg{'ies' if len(keys) > 1 else 'y'}..."):
+        rows = compare_strategies(
+            {s: df for s, df in prices.items() if not df.empty},
+            strategies=keys,
+            initial_cash=initial_cash,
+            risk_free_rate=rf_rate,
+            split_date=oos_from,
+            include_swing=compare,
+            swing_inputs=swing_inputs,
+        )
+    if rows.empty:
+        console.print("[bold red]No stock has enough price history (200+ sessions).[/bold red]")
+        raise typer.Exit(code=1)
+
+    def pct(v: Any) -> str:
+        return "-" if v is None or pd.isna(v) else f"{v:+.1%}"
+
+    if compare:
+        summary = summarize_comparison(rows)
+        table = Table(
+            title="All strategies vs buy and hold (after PSX costs, average per stock)",
+            box=box.ROUNDED,
+        )
+        for col in (
+            "Strategy",
+            "Stocks",
+            "Trades",
+            "Win rate",
+            "Return",
+            "Max DD",
+            "In market",
+            "B&H",
+            "Later return",
+            "Later B&H",
+            "Later vs B&H",
+            "Beat B&H later",
+        ):
+            table.add_column(col, justify="left" if col == "Strategy" else "right")
+        for _, r in summary.iterrows():
+            table.add_row(
+                str(r["strategy"]),
+                str(int(r["stocks"])),
+                f"{r['trades']:.1f}",
+                f"{r['win_rate']:.0%}",
+                pct(r["total_return"]),
+                f"{r['max_drawdown']:.1%}",
+                f"{r['exposure']:.0%}",
+                pct(r["bh_return"]),
+                pct(r["later_return"]),
+                pct(r["later_bh_return"]),
+                pct(r["later_excess"]),
+                f"{int(r['later_beats_bh'])} of {int(r['later_stocks'])}",
+            )
+        console.print(table)
+        console.print(
+            "[dim]Later = the last 30% of each stock's sessions (or from --oos-from): the "
+            "fairest test, since the rules were not tuned on it. With this many strategies, "
+            "expect one or two to look good by luck.[/dim]"
+        )
+    else:
+        strat = STRATEGIES[strat_key]
+        table = Table(title=f"{strat.name} vs buy and hold (after PSX costs)", box=box.ROUNDED)
+        for col in (
+            "Stock",
+            "Trades",
+            "Win rate",
+            "Return",
+            "Max DD",
+            "In market",
+            "B&H",
+            "Later from",
+            "Later return",
+            "Later B&H",
+        ):
+            table.add_column(col, justify="left" if col in ("Stock", "Later from") else "right")
+        for _, r in rows.iterrows():
+            table.add_row(
+                str(r["symbol"]),
+                str(int(r["trades"])),
+                f"{r['win_rate']:.0%}",
+                pct(r["total_return"]),
+                f"{r['max_drawdown']:.1%}",
+                f"{r['exposure']:.0%}",
+                pct(r["bh_return"]),
+                str(r["split_date"] or "-"),
+                pct(r["later_return"]),
+                pct(r["later_bh_return"]),
+            )
+        console.print(table)
+        console.print(f"[dim]{strat.description}[/dim]")
+
+    reports = Path(cfg.settings.data_dir) / "reports"
+    reports.mkdir(parents=True, exist_ok=True)
+    out = reports / ("strategy_comparison.csv" if compare else f"strategy_{strat_key}.csv")
+    rows.to_csv(out, index=False)
+    console.print(f"[dim]Per-stock results saved to {out}[/dim]")
 
 
 def _generate_prediction_cli(

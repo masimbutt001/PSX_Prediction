@@ -621,6 +621,27 @@ HELP: dict[str, HelpTopic] = {
         the part that matters most (see "Early vs later period").
         """,
     ),
+    "bt_compare": _t(
+        "Compare all strategies",
+        """
+        **What it is:** every strategy in the library, plus the swing pullback, replayed on
+        every stock with the same costs, then averaged per strategy. Each row is next to
+        buy and hold over exactly the same sessions.
+
+        **The columns:**
+        - **Return / Buy and hold:** the whole period, averaged over stocks.
+        - **Later return / Later B&H:** only the last 30% of each stock's sessions, the
+          fairest test because no rule was tuned on it.
+        - **Later vs B&H:** how far ahead of (or behind) buy and hold the strategy was in
+          the later period. The table is sorted by this.
+        - **Beat B&H later:** on how many stocks it beat buy and hold in the later period.
+        - **In market:** share of sessions holding shares; the rest is in cash.
+
+        **How to read it:** with this many strategies, one or two will look good by luck.
+        Trust a strategy only if it beats buy and hold in the later period on most stocks,
+        not just on average.
+        """,
+    ),
     "bt_periods": _t(
         "Early vs later period",
         """

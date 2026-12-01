@@ -162,6 +162,12 @@ uv run psx data corporate-actions --show
 # Swing backtest on every stock, with an early vs later (out-of-sample) split
 uv run psx backtest --strategy swing --all --oos-from 2025-06-01
 
+# Compare every library strategy (MA crossover, MACD, Awesome Oscillator saucer,
+# Heikin-Ashi, Parabolic SAR, Bollinger W-bottom, RSI head-and-shoulders, hammer
+# reversal, Dual Thrust, 1-day momentum) and the swing strategy against buy and hold
+uv run psx backtest --strategy compare --all
+uv run psx backtest --strategy psar --all
+
 # Inspect data quality and identify missing sessions or anomalies
 uv run psx data quality
 ```
