@@ -531,6 +531,283 @@ def compute_cmf(
     return cmf.rename(f"cmf_{window}")
 
 
+# --------------------------------------------------------------------------------------
+# Indicators and patterns from the quant-trading study (Phase 1). Reimplemented here;
+# every value at session t uses only sessions up to t.
+# --------------------------------------------------------------------------------------
+
+
+def compute_awesome_oscillator(
+    high: pd.Series, low: pd.Series, close: pd.Series, fast: int = 5, slow: int = 34
+) -> dict[str, pd.Series]:
+    """Awesome Oscillator (5, 34): SMA 5 minus SMA 34 of the bar midpoint (high + low) / 2.
+
+    `ao_pct` is AO as a share of the close (comparable across stocks). `ao_saucer` is +1
+    on a bullish saucer (AO above zero, two falling bars, then a rising bar), -1 on the
+    bearish mirror (AO below zero, two rising bars, then a falling bar), else 0.
+    """
+    mid = (high + low) / 2.0
+    ao = (
+        mid.rolling(window=fast, min_periods=fast).mean()
+        - mid.rolling(window=slow, min_periods=slow).mean()
+    )
+    d = ao.diff()
+    bull = (ao > 0) & (d.shift(2) < 0) & (d.shift(1) < 0) & (d > 0) & (d.shift(1) > d.shift(2))
+    bear = (ao < 0) & (d.shift(2) > 0) & (d.shift(1) > 0) & (d < 0) & (d.shift(1) < d.shift(2))
+    saucer = pd.Series(np.where(bull, 1.0, np.where(bear, -1.0, 0.0)), index=close.index)
+    return {
+        "ao": ao,
+        "ao_pct": ao / close.replace(0.0, np.nan),
+        "ao_saucer": saucer.where(ao.shift(3).notna()),
+    }
+
+
+def compute_heikin_ashi(
+    open_: pd.Series, high: pd.Series, low: pd.Series, close: pd.Series
+) -> dict[str, pd.Series]:
+    """Heikin-Ashi ("average bar") candles and their trend.
+
+    HA close = (O + H + L + C) / 4; HA open = midpoint of the previous HA candle's body.
+    `ha_trend` is +1 for a rising HA candle and -1 for a falling one, `ha_streak` the
+    signed number of HA candles in a row with that colour, and `ha_strength` +1 for a
+    rising candle with no lower shadow (strong buying), -1 for a falling candle with no
+    upper shadow (strong selling), else 0.
+    """
+    o = open_.to_numpy(dtype=float)
+    c = close.to_numpy(dtype=float)
+    ha_close = (open_ + high + low + close).to_numpy(dtype=float) / 4.0
+    ha_open = np.full(len(c), np.nan)
+    for i in range(len(c)):
+        if i == 0 or np.isnan(ha_open[i - 1]):
+            ha_open[i] = (o[i] + c[i]) / 2.0
+        else:
+            ha_open[i] = (ha_open[i - 1] + ha_close[i - 1]) / 2.0
+    idx = close.index
+    ha_o = pd.Series(ha_open, index=idx)
+    ha_c = pd.Series(ha_close, index=idx)
+    ha_h = pd.concat([high, ha_o, ha_c], axis=1).max(axis=1)
+    ha_l = pd.concat([low, ha_o, ha_c], axis=1).min(axis=1)
+    trend = pd.Series(np.where(ha_c >= ha_o, 1.0, -1.0), index=idx)
+    run = trend.groupby((trend != trend.shift()).cumsum()).cumcount() + 1
+    tol = (ha_h - ha_l).abs() * 1e-3
+    strong_up = (trend > 0) & ((ha_o - ha_l) <= tol)
+    strong_down = (trend < 0) & ((ha_h - ha_o) <= tol)
+    return {
+        "ha_open": ha_o,
+        "ha_high": ha_h,
+        "ha_low": ha_l,
+        "ha_close": ha_c,
+        "ha_trend": trend,
+        "ha_streak": trend * run,
+        "ha_strength": pd.Series(
+            np.where(strong_up, 1.0, np.where(strong_down, -1.0, 0.0)), index=idx
+        ),
+    }
+
+
+def compute_parabolic_sar(
+    high: pd.Series,
+    low: pd.Series,
+    close: pd.Series,
+    step: float = 0.02,
+    max_step: float = 0.2,
+) -> dict[str, pd.Series]:
+    """Parabolic SAR (0.02, 0.2), Wilder's stop-and-reverse.
+
+    The SAR sits below price in an uptrend and above it in a downtrend, and speeds up
+    towards price as the trend makes new extremes. `psar_dir` is +1 / -1 for the trend.
+    """
+    h = high.to_numpy(dtype=float)
+    lo = low.to_numpy(dtype=float)
+    n = len(h)
+    sar = np.full(n, np.nan)
+    direction = np.full(n, np.nan)
+    if n >= 2:
+        up = bool(close.iloc[1] >= close.iloc[0])
+        af = step
+        ep = h[1] if up else lo[1]
+        cur = lo[0] if up else h[0]
+        for i in range(1, n):
+            if i > 1:
+                cur = cur + af * (ep - cur)
+                if up:
+                    cur = min(cur, lo[i - 1], lo[i - 2])
+                else:
+                    cur = max(cur, h[i - 1], h[i - 2])
+            if up and lo[i] < cur:
+                up, cur, ep, af = False, ep, lo[i], step
+            elif not up and h[i] > cur:
+                up, cur, ep, af = True, ep, h[i], step
+            else:
+                if up and h[i] > ep:
+                    ep, af = h[i], min(af + step, max_step)
+                elif not up and lo[i] < ep:
+                    ep, af = lo[i], min(af + step, max_step)
+            sar[i] = cur
+            direction[i] = 1.0 if up else -1.0
+    psar = pd.Series(sar, index=close.index)
+    return {
+        "psar": psar,
+        "psar_dir": pd.Series(direction, index=close.index),
+        "price_to_psar": (close - psar) / psar.replace(0.0, np.nan),
+    }
+
+
+def compute_bollinger_squeeze(
+    bandwidth: pd.Series, window: int = 126, threshold: float = 0.1
+) -> dict[str, pd.Series]:
+    """Where today's Bollinger bandwidth ranks within the last `window` sessions (0 = the
+    narrowest). `bb_squeeze` is 1 when it is in the narrowest `threshold` share: a quiet
+    market that often comes before a big move."""
+    rank = bandwidth.rolling(window=window, min_periods=window).apply(
+        lambda w: float((w <= w[-1]).mean()), raw=True
+    )
+    return {
+        f"bb_bw_rank_{window}": rank,
+        "bb_squeeze": (rank <= threshold).astype(float).where(rank.notna()),
+    }
+
+
+def compute_candlestick_patterns(
+    open_: pd.Series,
+    high: pd.Series,
+    low: pd.Series,
+    close: pd.Series,
+    trend_window: int = 5,
+) -> dict[str, pd.Series]:
+    """Single-candle reversal patterns, as 0/1 flags on the session they complete.
+
+    Shape: a small body (at most 30% of the range) with one shadow at least twice the
+    body and the other shadow at most 10% of the range.
+    - hammer: long lower shadow after a fall (bullish)
+    - hanging man: the same shape after a rise (bearish)
+    - inverted hammer: long upper shadow after a fall (bullish)
+    - shooting star: the same shape after a rise (bearish)
+    The prior trend is the close `trend_window` sessions earlier vs the previous close.
+    """
+    body = (close - open_).abs()
+    rng = (high - low).replace(0.0, np.nan)
+    upper = high - pd.concat([open_, close], axis=1).max(axis=1)
+    lower = pd.concat([open_, close], axis=1).min(axis=1) - low
+    small = body <= 0.3 * rng
+    long_lower = small & (lower >= 2.0 * body) & (upper <= 0.1 * rng) & (lower > 0)
+    long_upper = small & (upper >= 2.0 * body) & (lower <= 0.1 * rng) & (upper > 0)
+    prior = close.shift(1) - close.shift(trend_window + 1)
+    fell, rose = prior < 0, prior > 0
+    ok = prior.notna() & rng.notna()
+
+    def flag(mask: pd.Series) -> pd.Series:
+        return (mask & ok).astype(float).where(prior.notna())
+
+    return {
+        "cdl_hammer": flag(long_lower & fell),
+        "cdl_hanging_man": flag(long_lower & rose),
+        "cdl_inverted_hammer": flag(long_upper & fell),
+        "cdl_shooting_star": flag(long_upper & rose),
+    }
+
+
+def compute_bollinger_w_bottom(
+    low: pd.Series,
+    close: pd.Series,
+    bb_lower: pd.Series,
+    bb_middle: pd.Series,
+    lookback: int = 40,
+    min_gap: int = 5,
+    min_retrace: float = 0.3,
+) -> pd.Series:
+    """Bollinger W-bottom (double bottom), 1 on the session the close breaks out.
+
+    Within the last `lookback` sessions: the lowest low touched the lower band (first
+    bottom), the close then rallied back to the middle band (the neckline is the highest
+    close after the first bottom), and a second, higher low formed after the rally and
+    stayed inside the band, giving back at least `min_retrace` of the rally. The pattern
+    completes when the close rises above the neckline.
+    """
+    lo = low.to_numpy(dtype=float)
+    c = close.to_numpy(dtype=float)
+    bl = bb_lower.to_numpy(dtype=float)
+    bm = bb_middle.to_numpy(dtype=float)
+    n = len(c)
+    out = np.full(n, np.nan)
+    for t in range(lookback, n):
+        if np.isnan(bl[t - lookback]):
+            continue
+        out[t] = 0.0
+        start = t - lookback
+        i1 = start + int(np.argmin(lo[start:t]))
+        if t - i1 < min_gap + 2:
+            continue
+        i2 = i1 + 1 + int(np.argmax(c[i1 + 1 : t - 1]))
+        if i2 >= t - 1:
+            continue
+        i3 = i2 + 1 + int(np.argmin(lo[i2 + 1 : t]))
+        neckline = c[i2]
+        rally = neckline - lo[i1]
+        if (
+            i3 - i1 >= min_gap
+            and rally > 0
+            and lo[i1] <= bl[i1] * 1.005
+            and c[i2] >= bm[i2] * 0.99
+            and lo[i3] > bl[i3]
+            and neckline - lo[i3] >= min_retrace * rally
+            and c[t] > neckline >= c[t - 1]
+        ):
+            out[t] = 1.0
+    return pd.Series(out, index=close.index, name="bb_w_bottom")
+
+
+def _local_peaks(x: np.ndarray, start: int, end: int, order: int) -> list[int]:
+    """Indices in [start, end) higher than the `order` values on each side."""
+    peaks = []
+    for i in range(max(start, order), min(end, len(x) - order)):
+        win = x[i - order : i + order + 1]
+        if not np.isnan(win).any() and x[i] == win.max() and (win < x[i]).sum() == 2 * order:
+            peaks.append(i)
+    return peaks
+
+
+def compute_rsi_head_shoulders(
+    rsi: pd.Series,
+    lookback: int = 40,
+    order: int = 2,
+    shoulder_tolerance: float = 8.0,
+    min_head_gap: float = 3.0,
+) -> pd.Series:
+    """Head-and-shoulders pattern on RSI, on the session RSI breaks the neckline.
+
+    -1: a top (left shoulder, higher head, right shoulder about as high as the left)
+    confirmed when RSI falls through the lowest RSI between the shoulders (bearish).
+    +1: the inverse bottom, confirmed when RSI rises through the neckline (bullish).
+    Peaks need `order` sessions on each side, so nothing uses future data.
+    """
+    x = rsi.to_numpy(dtype=float)
+    n = len(x)
+    out = np.full(n, np.nan)
+
+    def found(series: np.ndarray, t: int) -> bool:
+        # The right shoulder must be confirmed (order sessions after it) by t - 1.
+        peaks = _local_peaks(series, t - lookback, t - order, order)
+        if len(peaks) < 3:
+            return False
+        p1, p2, p3 = peaks[-3:]
+        head, ls, rs = series[p2], series[p1], series[p3]
+        if head - max(ls, rs) < min_head_gap or abs(ls - rs) > shoulder_tolerance:
+            return False
+        neckline = np.nanmin(series[p1 : p3 + 1])
+        return bool(series[t] < neckline <= series[t - 1])
+
+    for t in range(lookback + order, n):
+        if np.isnan(x[t - lookback]):
+            continue
+        out[t] = 0.0
+        if found(x, t):
+            out[t] = -1.0
+        elif found(-x, t):
+            out[t] = 1.0
+    return pd.Series(out, index=rsi.index, name="rsi_hs")
+
+
 def compute_all_technical_features(df: pd.DataFrame) -> pd.DataFrame:
     """Compute the full suite of technical indicators without look-ahead bias.
 
@@ -607,6 +884,20 @@ def compute_all_technical_features(df: pd.DataFrame) -> pd.DataFrame:
     feature_dict.update(compute_donchian(high, low, unadj_close, window=20))
     feature_dict["mfi_14"] = compute_mfi(high, low, unadj_close, volume, window=14)
     feature_dict["cmf_20"] = compute_cmf(high, low, unadj_close, volume, window=20)
+
+    # 7. Quant-trading study: Awesome Oscillator, Heikin-Ashi, Parabolic SAR, Bollinger
+    #    squeeze, candlestick and chart patterns
+    open_ = bars["open"].astype(float) if "open" in bars.columns else unadj_close
+    open_ = open_.fillna(unadj_close)
+    feature_dict.update(compute_awesome_oscillator(high, low, unadj_close))
+    feature_dict.update(compute_heikin_ashi(open_, high, low, unadj_close))
+    feature_dict.update(compute_parabolic_sar(high, low, unadj_close))
+    feature_dict.update(compute_bollinger_squeeze(feature_dict["bb_bandwidth"]))
+    feature_dict.update(compute_candlestick_patterns(open_, high, low, unadj_close))
+    feature_dict["bb_w_bottom"] = compute_bollinger_w_bottom(
+        low, unadj_close, feature_dict["bb_lower"], feature_dict["bb_middle"]
+    )
+    feature_dict["rsi_hs"] = compute_rsi_head_shoulders(feature_dict["rsi_14"])
 
     # Assemble final DataFrame
     features_df = pd.DataFrame(feature_dict, index=work_df.index)

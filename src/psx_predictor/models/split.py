@@ -61,6 +61,23 @@ DEFAULT_TECHNICAL_FEATURES: list[str] = [
     "donchian_width_pct_20",
     "mfi_14",
     "cmf_20",
+    # Quant-trading study (Phase 1): oscillators, Heikin-Ashi, Parabolic SAR, squeeze
+    # and pattern flags. Scale-free only (the HA candles and SAR level stay out).
+    "ao_pct",
+    "ao_saucer",
+    "ha_trend",
+    "ha_streak",
+    "ha_strength",
+    "psar_dir",
+    "price_to_psar",
+    "bb_bw_rank_126",
+    "bb_squeeze",
+    "cdl_hammer",
+    "cdl_hanging_man",
+    "cdl_inverted_hammer",
+    "cdl_shooting_star",
+    "bb_w_bottom",
+    "rsi_hs",
 ]
 
 

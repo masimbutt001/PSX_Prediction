@@ -138,7 +138,7 @@ left, right = st.columns([2.3, 1], gap="large")
 with left:
     with st.container(border=True):
         section_title("Price chart", "sd_chart")
-        c1, c2 = st.columns([1, 1.4], vertical_alignment="center")
+        c1, c2 = st.columns([1, 2.2], vertical_alignment="center")
         rng = (
             c1.segmented_control(
                 "Range", list(RANGES), default="6M", label_visibility="collapsed", key="sd_range"
@@ -148,7 +148,15 @@ with left:
         inds = (
             c2.pills(
                 "Indicators",
-                ["SMA 20", "SMA 50", "Bollinger", "Volume"],
+                [
+                    "SMA 20",
+                    "SMA 50",
+                    "Bollinger",
+                    "Volume",
+                    "Heikin-Ashi",
+                    "Parabolic SAR",
+                    "Patterns",
+                ],
                 default=["SMA 20", "SMA 50", "Volume"],
                 selection_mode="multi",
                 label_visibility="collapsed",
@@ -161,6 +169,7 @@ with left:
         forecast = None
         if latest and latest.get("target_date"):
             forecast = (str(latest["target_date"]), float(latest["up_probability"]))
+        indicators = state.chart_indicators(symbol)
         fig = price_chart(
             view,
             symbol,
@@ -169,6 +178,10 @@ with left:
             bollinger="Bollinger" in inds,
             volume="Volume" in inds,
             forecast=forecast,
+            indicators=indicators.tail(len(view)) if not indicators.empty else None,
+            heikin_ashi="Heikin-Ashi" in inds,
+            psar="Parabolic SAR" in inds,
+            patterns="Patterns" in inds,
         )
         if n is not None and len(df) > n:
             start = pd.Timestamp(df["trade_date"].iloc[-n])
@@ -207,6 +220,19 @@ with left:
             f'<div class="psx-label">{text(lab)}</div>'
             f'<div class="psx-value" style="font-size:16px">{text(val)}</div>'
         )
+
+    st.write("")
+    with st.container(border=True):
+        section_title("Chart signals", "sd_signals", level=6)
+        sig_rows = data.signal_summary(state.chart_indicators(symbol))
+        if sig_rows:
+            st.dataframe(pd.DataFrame(sig_rows), hide_index=True, width="stretch")
+            st.caption(
+                "Signals are on prices as traded, latest session. They describe the chart; "
+                "none of them has been shown to predict PSX prices on its own yet."
+            )
+        else:
+            st.caption("Not enough price history for the chart signals.")
 
 # ---- Prediction card ----
 with right:

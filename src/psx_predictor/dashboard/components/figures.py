@@ -33,10 +33,16 @@ def price_chart(
     volume: bool = True,
     forecast: Optional[tuple[str, float]] = None,
     mode: Optional[Mode] = None,
+    indicators: Optional[pd.DataFrame] = None,
+    heikin_ashi: bool = False,
+    psar: bool = False,
+    patterns: bool = False,
 ) -> go.Figure:
     """Candlesticks with optional SMA 20/50, Bollinger bands, volume and next-session marker.
 
     `forecast` is (target_date, up_probability); it adds a shaded marker after the last bar.
+    `indicators` (from `dashboard.data.chart_indicators`, same rows as `df`) enables
+    Heikin-Ashi candles in place of the normal ones, Parabolic SAR dots and pattern markers.
     """
     p = palette(mode)
     rows = 2 if volume else 1
@@ -52,14 +58,25 @@ def price_chart(
 
     x = pd.to_datetime(df[_date_col(df)])
     close = df["close"].astype(float)
+    ind = indicators.reset_index(drop=True) if indicators is not None else None
+    if ind is not None and len(ind) != len(df):
+        ind = None
+    bars = (
+        ind[["ha_open", "ha_high", "ha_low", "ha_close"]].set_axis(
+            ["open", "high", "low", "close"], axis=1
+        )
+        if heikin_ashi and ind is not None
+        else df[["open", "high", "low"]].assign(close=close)
+    )
+    use_ha = heikin_ashi and ind is not None
     fig.add_trace(
         go.Candlestick(
             x=x,
-            open=df["open"],
-            high=df["high"],
-            low=df["low"],
-            close=close,
-            name=symbol,
+            open=bars["open"],
+            high=bars["high"],
+            low=bars["low"],
+            close=bars["close"],
+            name=f"{symbol} (Heikin-Ashi)" if use_ha else symbol,
             increasing={"line": {"color": p.up, "width": 1}, "fillcolor": p.up},
             decreasing={"line": {"color": p.down, "width": 1}, "fillcolor": p.down},
             showlegend=False,
@@ -115,6 +132,57 @@ def price_chart(
             row=1,
             col=1,
         )
+    if psar and ind is not None:
+        for sign, color, label in ((1.0, p.up, "SAR (uptrend)"), (-1.0, p.down, "SAR (downtrend)")):
+            mask = (ind["psar_dir"] == sign).to_numpy()
+            fig.add_trace(
+                go.Scatter(
+                    x=x[mask],
+                    y=ind["psar"][mask],
+                    mode="markers",
+                    marker={"size": 4, "color": color},
+                    name=label,
+                    hovertemplate="%{x|%d %b}: SAR %{y:,.2f}<extra></extra>",
+                ),
+                row=1,
+                col=1,
+            )
+    if patterns and ind is not None:
+        from psx_predictor.dashboard.data import PATTERN_COLUMNS
+
+        marks = [(col, label, kind) for col, (label, kind) in PATTERN_COLUMNS.items()]
+        marks += [("rsi_hs", "RSI inverse head-and-shoulders", "bull")]
+        marks += [("rsi_hs_top", "RSI head-and-shoulders top", "bear")]
+        for col, label, kind in marks:
+            if col == "rsi_hs":
+                mask = (ind["rsi_hs"] == 1.0).to_numpy()
+            elif col == "rsi_hs_top":
+                mask = (ind["rsi_hs"] == -1.0).to_numpy()
+            else:
+                mask = (ind[col] == 1.0).to_numpy()
+            if not mask.any():
+                continue
+            bull = kind == "bull"
+            y = ind["low"][mask] * 0.985 if bull else ind["high"][mask] * 1.015
+            fig.add_trace(
+                go.Scatter(
+                    x=x[mask],
+                    y=y,
+                    mode="markers",
+                    marker={
+                        "symbol": ("star" if "W-bottom" in label else "triangle-up")
+                        if bull
+                        else "triangle-down",
+                        "size": 9,
+                        "color": p.up if bull else p.down,
+                        "line": {"width": 1, "color": p.border},
+                    },
+                    name=label,
+                    hovertemplate=f"%{{x|%d %b}}: {label}<extra></extra>",
+                ),
+                row=1,
+                col=1,
+            )
     if volume and "volume" in df.columns:
         colors = np.where(close >= df["open"].astype(float), p.up, p.down)
         fig.add_trace(

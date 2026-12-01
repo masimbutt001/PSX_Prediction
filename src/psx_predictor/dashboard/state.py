@@ -38,6 +38,12 @@ def prices(symbol: str) -> pd.DataFrame:
 
 
 @st.cache_data(ttl=CACHE_TTL_SECONDS, show_spinner=False)
+def chart_indicators(symbol: str) -> pd.DataFrame:
+    """Heikin-Ashi, Parabolic SAR and pattern flags for the Stock page chart."""
+    return data.chart_indicators(prices(symbol))
+
+
+@st.cache_data(ttl=CACHE_TTL_SECONDS, show_spinner=False)
 def research_stances() -> dict[str, str]:
     """Latest valid research stance per symbol (empty when no research files)."""
     try:
