@@ -175,3 +175,18 @@ def test_company_page_keeps_scanned_image_links() -> None:
     coll = DPSAnnouncementsCollector.__new__(DPSAnnouncementsCollector)
     items = coll.parse_company_page(html, "FFL")
     assert items and items[0].document_url == ("https://dps.psx.com.pk/download/image/288752-1.gif")
+
+
+def test_store_saves_progress_and_reports_it(tmp_path: Path) -> None:
+    paths = ensure_directories(tmp_path)
+    seen: list[dt.date] = []
+    store = fu.FuturesStore(paths, client=_Client(), pause=0)
+    store.update(
+        since=dt.date(2026, 11, 16),
+        until=dt.date(2026, 11, 20),
+        underlyings=["OGDC"],
+        save_every=2,
+        progress=lambda i, n, d: seen.append(d),
+    )
+    assert seen == sorted(seen, reverse=True) and len(seen) == 5
+    assert len(store._load_state()["fetched"]) == 5

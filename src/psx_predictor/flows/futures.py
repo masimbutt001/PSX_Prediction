@@ -30,7 +30,7 @@ import time
 import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Iterable, Optional
+from typing import Any, Callable, Iterable, Optional
 
 import numpy as np
 import pandas as pd
@@ -255,8 +255,13 @@ class FuturesStore:
         underlyings: Optional[Iterable[str]] = None,
         retry_missing_days: int = 5,
         max_days: Optional[int] = None,
+        save_every: int = 20,
+        progress: Optional[Callable[[int, int, dt.date], None]] = None,
     ) -> dict[str, Any]:
-        """Fetch every weekday in [since, until] not stored yet; returns a summary.
+        """Fetch every weekday in [since, until] not stored yet, newest first.
+
+        Results are saved every `save_every` sessions, so a stopped run keeps what it
+        fetched. `progress(done, total, day)` is called before each download.
 
         Days PSX had no file for are remembered and only retried when they are within
         `retry_missing_days` of today (a file can appear late in the evening).
@@ -284,16 +289,35 @@ class FuturesStore:
         ]
         if max_days is not None:
             days = days[:max_days]
-        new_parts: list[pd.DataFrame] = []
+        days.sort(reverse=True)  # newest first, so recent sessions are usable soonest
+        pending: list[pd.DataFrame] = []
         errors: list[str] = []
-        n_missing = 0
+        n_missing = n_stored = 0
+
+        def flush() -> None:
+            if pending:
+                rows = pd.concat([self.load_rows(), *pending], ignore_index=True)
+                rows["contract"] = rows["contract"].astype(object)
+                rows = rows.drop_duplicates(["date", "underlying", "contract"], keep="last")
+                rows = rows.sort_values(["underlying", "date"]).reset_index(drop=True)
+                self.rows_file.parent.mkdir(parents=True, exist_ok=True)
+                write_parquet_atomic(rows, self.rows_file)
+                pending.clear()
+            self.state_file.parent.mkdir(parents=True, exist_ok=True)
+            self.state_file.write_text(
+                json.dumps({"fetched": sorted(fetched), "missing": sorted(missing)}),
+                encoding="utf-8",
+            )
+
         for i, day in enumerate(days):
+            if progress is not None:
+                progress(i, len(days), day)
             try:
                 summary = self.fetch_day(day)
             except Exception as exc:  # network trouble: keep going, retry next run
                 errors.append(f"{day}: {exc}")
                 logger.warning(f"Market summary {day} failed: {exc}")
-                if len(errors) >= 5 and not new_parts:
+                if len(errors) >= 5 and not n_stored:
                     break
                 continue
             if summary is None:
@@ -302,30 +326,22 @@ class FuturesStore:
             else:
                 part = split_futures(summary, underlyings)
                 if not part.empty:
-                    new_parts.append(part)
+                    pending.append(part)
+                    n_stored += 1
                 fetched.add(day.isoformat())
                 missing.discard(day.isoformat())
+            if (i + 1) % save_every == 0:
+                flush()
             if self.pause and i < len(days) - 1:
                 time.sleep(self.pause)
-        if new_parts:
-            rows = pd.concat([self.load_rows(), *new_parts], ignore_index=True)
-            rows["contract"] = rows["contract"].astype(object)
-            rows = rows.drop_duplicates(["date", "underlying", "contract"], keep="last")
-            rows = rows.sort_values(["underlying", "date"]).reset_index(drop=True)
-            self.rows_file.parent.mkdir(parents=True, exist_ok=True)
-            write_parquet_atomic(rows, self.rows_file)
-        self.state_file.parent.mkdir(parents=True, exist_ok=True)
-        self.state_file.write_text(
-            json.dumps({"fetched": sorted(fetched), "missing": sorted(missing)}),
-            encoding="utf-8",
-        )
+        flush()
         return {
             "requested": len(days),
-            "stored": sum(len(p["date"].unique()) for p in new_parts),
+            "stored": n_stored,
             "no_file": n_missing,
             "errors": errors,
-            "first": days[0] if days else None,
-            "last": days[-1] if days else None,
+            "first": min(days) if days else None,
+            "last": max(days) if days else None,
         }
 
 

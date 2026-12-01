@@ -40,19 +40,34 @@ def update_cmd(
 ) -> None:
     """Download PSX daily market summary files and keep the futures rows.
 
-    The first run backfills from 2022-09-01 (about one file per session, a few minutes
-    per year). Later runs fetch only the new sessions.
+    The first run backfills from 2022-09-01, newest first (about 1,000 files). Progress
+    is saved every 20 sessions, so it is safe to stop and run again; later runs fetch
+    only the sessions not stored yet.
     """
     from psx_predictor.flows.futures import FuturesStore
 
     cfg, paths, symbols = _setup(None, True)
     store = FuturesStore(paths)
-    with console.status("Downloading PSX market summary files..."):
+    from rich.progress import BarColumn, MofNCompleteColumn, Progress, TimeRemainingColumn
+
+    with Progress(
+        "[progress.description]{task.description}",
+        BarColumn(),
+        MofNCompleteColumn(),
+        TimeRemainingColumn(),
+        console=console,
+    ) as bar:
+        task = bar.add_task("Downloading PSX daily files", total=None)
+
+        def _tick(done: int, total: int, day: datetime.date) -> None:
+            bar.update(task, completed=done, total=total, description=f"Fetching {day}")
+
         res = store.update(
             since=since.date() if since else None,
             until=until.date() if until else None,
             underlyings=symbols,
             max_days=max_days,
+            progress=_tick,
         )
     console.print(
         f"Checked {res['requested']} session(s) {res['first'] or ''} to {res['last'] or ''}: "
