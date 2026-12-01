@@ -208,7 +208,10 @@ class FuturesStore:
 
     paths: dict[str, Path]
     client: Any = None
-    pause: float = 0.3
+    # Be gentle with PSX: one request at a time, a pause between requests, and a longer
+    # wait after each failure (doubling up to `max_backoff`).
+    pause: float = 2.0
+    max_backoff: float = 120.0
     timeout: float = 30.0
     _state: dict[str, list[str]] = field(default_factory=dict)
 
@@ -309,6 +312,7 @@ class FuturesStore:
                 encoding="utf-8",
             )
 
+        wait = self.pause
         for i, day in enumerate(days):
             if progress is not None:
                 progress(i, len(days), day)
@@ -319,7 +323,11 @@ class FuturesStore:
                 logger.warning(f"Market summary {day} failed: {exc}")
                 if len(errors) >= 5 and not n_stored:
                     break
+                wait = min(max(wait, self.pause, 1.0) * 2, self.max_backoff)
+                if self.pause:
+                    time.sleep(wait)
                 continue
+            wait = self.pause
             if summary is None:
                 missing.add(day.isoformat())
                 n_missing += 1

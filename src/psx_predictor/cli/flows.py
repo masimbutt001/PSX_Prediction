@@ -40,9 +40,10 @@ def update_cmd(
 ) -> None:
     """Download PSX daily market summary files and keep the futures rows.
 
-    The first run backfills from 2022-09-01, newest first (about 1,000 files). Progress
-    is saved every 20 sessions, so it is safe to stop and run again; later runs fetch
-    only the sessions not stored yet.
+    The first run backfills from 2022-09-01, newest first (about 1,000 files). Files
+    are fetched one at a time with a 2 second pause and longer waits after errors, so
+    PSX is not loaded. Progress is saved every 20 sessions, so it is safe to stop and
+    run again; later runs fetch only the sessions not stored yet.
     """
     from psx_predictor.flows.futures import FuturesStore
 
