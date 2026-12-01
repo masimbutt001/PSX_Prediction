@@ -1,0 +1,191 @@
+"""Charts for the Phase 3 quant studies: risk cone, volatility gauge, pair spread,
+Oil Money lead-lag and rolling correlation."""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Optional
+
+import numpy as np
+import pandas as pd
+import plotly.graph_objects as go
+
+from psx_predictor.dashboard.theme import MONO_FAMILY, Mode, palette, style_figure
+
+if TYPE_CHECKING:
+    from psx_predictor.quant.risk import RiskCone
+
+
+def _rgba(hex_color: str, alpha: float) -> str:
+    h = hex_color.lstrip("#")
+    r, g, b = (int(h[i : i + 2], 16) for i in (0, 2, 4))
+    return f"rgba({r},{g},{b},{alpha})"
+
+
+def risk_cone_chart(
+    history: pd.Series, cone: "RiskCone", sessions: int = 126, mode: Optional[Mode] = None
+) -> go.Figure:
+    """Recent adjusted closes, then the simulated 5-95% and 25-75% ranges and median."""
+    p = palette(mode)
+    fig = go.Figure()
+    hist = history.tail(sessions)
+    x_hist = pd.to_datetime(pd.Series(list(hist.index)))
+    fig.add_trace(
+        go.Scatter(x=x_hist, y=hist.to_numpy(), name="Price", line={"color": p.text, "width": 1.6})
+    )
+    x_fut = pd.to_datetime(pd.Series([cone.last_date, *cone.dates]))
+
+    def band(pct: int) -> np.ndarray:
+        return np.r_[cone.last_price, cone.bands[pct]]
+
+    for lo, hi, alpha, label in ((5, 95, 0.12, "5-95% range"), (25, 75, 0.22, "25-75% range")):
+        fig.add_trace(
+            go.Scatter(x=x_fut, y=band(hi), line={"width": 0}, hoverinfo="skip", showlegend=False)
+        )
+        fig.add_trace(
+            go.Scatter(
+                x=x_fut,
+                y=band(lo),
+                name=label,
+                line={"width": 0},
+                fill="tonexty",
+                fillcolor=_rgba(p.accent, alpha),
+                hovertemplate=f"{label}: %{{y:,.2f}}<extra></extra>",
+            )
+        )
+    fig.add_trace(
+        go.Scatter(
+            x=x_fut,
+            y=band(50),
+            name="Median path",
+            line={"color": p.accent, "width": 2, "dash": "dot"},
+        )
+    )
+    style_figure(fig, height=320, mode=mode)
+    fig.update_layout(legend={"orientation": "h", "y": 1.08, "x": 0})
+    fig.update_yaxes(tickformat=",.0f")
+    return fig
+
+
+def vol_gauge(percentile: float, vol_now: float, mode: Optional[Mode] = None) -> go.Figure:
+    """Where today's volatility sits in its own 3-year range (0 = calmest)."""
+    p = palette(mode)
+    pct = float(np.clip(percentile * 100, 0, 100))
+    fig = go.Figure(
+        go.Indicator(
+            mode="gauge",
+            value=pct,
+            gauge={
+                "axis": {"range": [0, 100], "tickvals": [0, 25, 80, 100], "ticksuffix": ""},
+                "bar": {"color": "rgba(0,0,0,0)", "thickness": 0},
+                "threshold": {
+                    "line": {"color": p.text, "width": 4},
+                    "thickness": 1.0,
+                    "value": pct,
+                },
+                "bgcolor": "rgba(0,0,0,0)",
+                "borderwidth": 0,
+                "steps": [
+                    {"range": [0, 25], "color": p.up_soft},
+                    {"range": [25, 80], "color": p.hold_soft},
+                    {"range": [80, 100], "color": p.down_soft},
+                ],
+            },
+        )
+    )
+    fig.add_annotation(
+        text=f"<b>{vol_now:.0%}</b>",
+        x=0.5,
+        y=0.12,
+        showarrow=False,
+        font={"size": 22, "family": MONO_FAMILY, "color": p.text},
+    )
+    fig.add_annotation(
+        text="volatility, annualised",
+        x=0.5,
+        y=-0.06,
+        showarrow=False,
+        font={"size": 11, "color": p.muted},
+    )
+    style_figure(fig, height=180, mode=mode)
+    fig.update_layout(margin={"l": 18, "r": 18, "t": 10, "b": 10})
+    return fig
+
+
+def spread_chart(
+    frame: pd.DataFrame,
+    entry_z: float = 2.0,
+    a: str = "A",
+    b: str = "B",
+    mode: Optional[Mode] = None,
+) -> go.Figure:
+    """Gap z-score between two stocks, with the entry bands and the leg held."""
+    p = palette(mode)
+    x = pd.to_datetime(pd.Series(list(frame.index)))
+    fig = go.Figure()
+    fig.add_trace(
+        go.Scatter(
+            x=x, y=frame["z"], name="Gap (sd from normal)", line={"color": p.accent, "width": 1.4}
+        )
+    )
+    for level, color in ((entry_z, p.down), (-entry_z, p.up), (0.0, p.muted)):
+        fig.add_hline(y=level, line={"color": color, "width": 1, "dash": "dot"})
+    for col, name, color in (("pos_a", f"Holding {a}", p.up), ("pos_b", f"Holding {b}", p.sma50)):
+        if col in frame and frame[col].sum() > 0:
+            held = frame[col].to_numpy() > 0
+            fig.add_trace(
+                go.Scatter(
+                    x=x[held],
+                    y=frame["z"].to_numpy()[held],
+                    mode="markers",
+                    name=name,
+                    marker={"color": color, "size": 4},
+                )
+            )
+    style_figure(fig, height=280, mode=mode)
+    fig.update_layout(legend={"orientation": "h", "y": 1.1, "x": 0})
+    return fig
+
+
+def lead_lag_chart(lead: pd.DataFrame, mode: Optional[Mode] = None) -> go.Figure:
+    """Correlation of each stock with Brent shifted by `lag` sessions."""
+    p = palette(mode)
+    colors = [p.accent, p.sma20, p.sma50, p.up, p.down]
+    fig = go.Figure()
+    for i, (sym, g) in enumerate(lead.groupby("symbol", sort=True)):
+        fig.add_trace(
+            go.Bar(
+                x=g["lag"],
+                y=g["corr"],
+                name=str(sym),
+                marker_color=colors[i % len(colors)],
+                hovertemplate=f"{sym} lag %{{x}}: %{{y:.2f}}<extra></extra>",
+            )
+        )
+    style_figure(fig, height=260, mode=mode)
+    fig.update_layout(barmode="group", hovermode="closest", legend={"orientation": "h", "y": 1.1})
+    fig.update_xaxes(title_text="Sessions Brent moved earlier (negative: later)", dtick=1)
+    return fig
+
+
+def lines_chart(
+    frame: pd.DataFrame, height: int = 260, percent: bool = False, mode: Optional[Mode] = None
+) -> go.Figure:
+    """One line per column (rolling correlations, or prices scaled to start at 100)."""
+    p = palette(mode)
+    colors = [p.accent, p.sma20, p.sma50, p.up, p.down, p.muted]
+    fig = go.Figure()
+    x = pd.to_datetime(pd.Series(list(frame.index)))
+    for i, col in enumerate(frame.columns):
+        fig.add_trace(
+            go.Scatter(
+                x=x,
+                y=frame[col],
+                name=str(col),
+                line={"color": colors[i % len(colors)], "width": 1.6},
+            )
+        )
+    style_figure(fig, height=height, mode=mode)
+    fig.update_layout(legend={"orientation": "h", "y": 1.1, "x": 0})
+    if percent:
+        fig.update_yaxes(tickformat=".0%")
+    return fig

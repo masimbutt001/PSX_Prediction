@@ -84,7 +84,7 @@ def _prices(n: int = 260) -> pd.DataFrame:
     )
 
 
-@pytest.mark.parametrize("page", ["stock.py", "research.py", "performance.py"])
+@pytest.mark.parametrize("page", ["stock.py", "research.py", "performance.py", "quant.py"])
 def test_pages_with_data_render_their_help(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, page: str
 ) -> None:
