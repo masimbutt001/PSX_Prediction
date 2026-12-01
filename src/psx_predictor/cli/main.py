@@ -2426,7 +2426,8 @@ def schedule_run_daily(
             "--step",
             help=(
                 "Run only this step (repeatable): update_prices, collect_news, update_macro, "
-                "build_features, generate_predictions, audit_predictions"
+                "build_features, generate_predictions, audit_predictions, retrain_models "
+                "(retrain_models also runs by itself on the Friday run each week)"
             ),
         ),
     ] = None,

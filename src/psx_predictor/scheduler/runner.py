@@ -23,6 +23,7 @@ from psx_predictor.scheduler.jobs import (
     PipelineTaskResult,
     create_cron_triggers,
     eod_run_time,
+    retrain_due,
 )
 from psx_predictor.storage.paths import ensure_directories
 
@@ -93,6 +94,8 @@ class DailyPipelineRunner:
                 msg = self._step_generate_predictions(dry_run=dry_run)
             elif step == DailyPipelineStep.AUDIT_PREDICTIONS:
                 msg = self._step_audit_predictions(dry_run=dry_run)
+            elif step == DailyPipelineStep.RETRAIN_MODELS:
+                msg = self._step_retrain_models(dry_run=dry_run)
             else:
                 raise ValueError(f"Unknown pipeline step: {step}")
 
@@ -312,6 +315,58 @@ class DailyPipelineRunner:
             f"Hit Rate {summary.hit_rate * 100:.1f}%, Brier {brier_str}"
         )
 
+    @property
+    def _retrain_state_file(self) -> Path:
+        return self.paths["models"] / "retrain_state.json"
+
+    def last_retrain_date(self) -> Optional[datetime.date]:
+        """Date (market tz) of the last weekly model refresh, or None if never run."""
+        try:
+            state = json.loads(self._retrain_state_file.read_text(encoding="utf-8"))
+            return datetime.date.fromisoformat(state["last_retrain"])
+        except (OSError, ValueError, KeyError, TypeError):
+            return None
+
+    def _step_retrain_models(self, dry_run: bool) -> str:
+        """Step 7 (weekly): retrain every model family and save them to data/models."""
+        symbols = self._target_symbols or [s.symbol for s in self.config.get_enabled_stocks()]
+        if dry_run:
+            return f"[DRY-RUN] Simulated weekly retrain of saved models for {len(symbols)} stocks"
+
+        from psx_predictor.models.trainer import ModelTrainer
+
+        trainer = ModelTrainer(storage_paths=self.paths)
+        trained: list[str] = []
+        failed: list[str] = []
+        for sym in symbols:
+            try:
+                trainer.train_and_evaluate(sym, model_type="all", save_models=True)
+                trained.append(sym)
+            except Exception as exc:
+                failed.append(sym)
+                logger.warning(f"Could not retrain models for {sym}: {exc}")
+
+        if not trained:
+            raise RuntimeError(f"Weekly retrain failed for all {len(symbols)} stocks.")
+
+        self._retrain_state_file.parent.mkdir(parents=True, exist_ok=True)
+        self._retrain_state_file.write_text(
+            json.dumps(
+                {
+                    "last_retrain": self._local_today().isoformat(),
+                    "trained_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+                    "symbols_trained": len(trained),
+                    "symbols_failed": failed,
+                },
+                indent=2,
+            ),
+            encoding="utf-8",
+        )
+        msg = f"Retrained and saved models for {len(trained)}/{len(symbols)} stocks"
+        if failed:
+            msg += f" (failed: {', '.join(failed)})"
+        return msg
+
     def run_daily_pipeline(
         self,
         dry_run: bool = False,
@@ -333,6 +388,7 @@ class DailyPipelineRunner:
                 configured timezone).
             only_steps: Run just these steps (in pipeline order). The run is logged as
                 partial, so it never counts as the day's full run for --catch-up.
+                Naming retrain_models here runs it even when the weekly refresh isn't due.
 
         Returns:
             The run report, or None when the run was skipped because PSX is closed.
@@ -363,8 +419,11 @@ class DailyPipelineRunner:
         partial = False
         if only_steps:
             wanted = set(only_steps)
-            partial = wanted != set(steps)
-            steps = [s for s in steps if s in wanted]
+            partial = not set(steps).issubset(wanted)
+            steps = [s for s in [*steps, DailyPipelineStep.RETRAIN_MODELS] if s in wanted]
+        elif retrain_due(run_date or self._local_today(), self.last_retrain_date()):
+            # Weekly refresh of the saved models, after the day's forecasts are out.
+            steps.append(DailyPipelineStep.RETRAIN_MODELS)
 
         self.console.print(
             f"Starting Daily EOD Pipeline Orchestrator | "

@@ -1,5 +1,7 @@
 """Unit tests for Phase 19: Daily Scheduled Automation and EOD Pipeline Orchestrator."""
 
+import datetime
+import json
 from pathlib import Path
 from unittest.mock import MagicMock
 
@@ -11,6 +13,7 @@ from psx_predictor.scheduler.jobs import (
     PipelineRunReport,
     PipelineTaskResult,
     create_cron_triggers,
+    retrain_due,
 )
 from psx_predictor.scheduler.runner import DailyPipelineRunner
 
@@ -24,13 +27,14 @@ def test_pipeline_step_definitions_and_ordering() -> None:
         DailyPipelineStep.BUILD_FEATURES,
         DailyPipelineStep.GENERATE_PREDICTIONS,
         DailyPipelineStep.AUDIT_PREDICTIONS,
+        DailyPipelineStep.RETRAIN_MODELS,
     ]
 
     steps = list(DailyPipelineStep)
     assert steps == expected_order
-    assert len(steps) == 6
+    assert len(steps) == 7
     assert steps[0].value == "update_prices"
-    assert steps[-1].value == "audit_predictions"
+    assert steps[-1].value == "retrain_models"
 
 
 def test_cron_triggers_creation() -> None:
@@ -73,9 +77,9 @@ def test_pipeline_task_result_and_report_serialization() -> None:
 
 
 def test_pipeline_dry_run_execution(tmp_path: Path) -> None:
-    """Verify DailyPipelineRunner executes all 6 steps smoothly in dry_run mode."""
+    """Verify DailyPipelineRunner executes all steps smoothly in dry_run mode."""
     log_file = tmp_path / "pipeline.log"
-    runner = DailyPipelineRunner(log_path=log_file)
+    runner = DailyPipelineRunner(data_dir=tmp_path / "data", log_path=log_file)
 
     report = runner.run_daily_pipeline(
         dry_run=True,
@@ -84,7 +88,10 @@ def test_pipeline_dry_run_execution(tmp_path: Path) -> None:
     )
 
     assert report.success is True
-    assert len(report.tasks) == 6
+    # No retrain recorded yet, so the weekly retrain is due and runs last
+    assert [t.step for t in report.tasks] == list(DailyPipelineStep)
+    # A dry run must not record a retrain
+    assert runner.last_retrain_date() is None
     for task in report.tasks:
         assert task.status == "SUCCESS"
         assert task.error is None
@@ -161,3 +168,41 @@ def test_cli_schedule_run_daily_dry_run() -> None:
     assert "update_prices" in result.output
     assert "generate_predictions" in result.output
     assert "SUCCESS" in result.output
+
+
+def test_retrain_due_is_weekly_on_friday() -> None:
+    """The saved models are refreshed on Friday, and a missed Friday is made up next run."""
+    fri = datetime.date(2026, 12, 4)
+    thu = datetime.date(2026, 12, 3)
+    mon = datetime.date(2026, 12, 7)
+    assert retrain_due(thu, None) is True  # never retrained
+    assert retrain_due(thu, datetime.date(2026, 11, 27)) is False  # done last Friday
+    assert retrain_due(fri, datetime.date(2026, 11, 27)) is True  # this Friday
+    assert retrain_due(fri, fri) is False  # already done today
+    assert retrain_due(mon, fri) is False
+    # Friday missed (holiday or laptop off): Monday catches up, next Friday still runs
+    assert retrain_due(mon, datetime.date(2026, 11, 27)) is True
+    assert retrain_due(datetime.date(2026, 12, 11), mon) is True
+
+
+def test_retrain_step_only_runs_when_due(tmp_path: Path) -> None:
+    """The retrain step is added to the daily run only when the weekly refresh is due."""
+    runner = DailyPipelineRunner(data_dir=tmp_path / "data", log_path=tmp_path / "p.log")
+    state = runner.paths["models"] / "retrain_state.json"
+    state.write_text(json.dumps({"last_retrain": "2026-12-04"}), encoding="utf-8")
+    assert runner.last_retrain_date() == datetime.date(2026, 12, 4)
+
+    thursday = datetime.date(2026, 12, 10)
+    report = runner.run_daily_pipeline(dry_run=True, symbols=["OGDC"], run_date=thursday)
+    assert DailyPipelineStep.RETRAIN_MODELS not in [t.step for t in report.tasks]
+
+    friday = datetime.date(2026, 12, 11)
+    report = runner.run_daily_pipeline(dry_run=True, symbols=["OGDC"], run_date=friday)
+    assert report.tasks[-1].step == DailyPipelineStep.RETRAIN_MODELS
+
+    # Asking for the step by name runs it even when it isn't due, as a partial run
+    report = runner.run_daily_pipeline(
+        dry_run=True, only_steps=[DailyPipelineStep.RETRAIN_MODELS], run_date=thursday
+    )
+    assert [t.step for t in report.tasks] == [DailyPipelineStep.RETRAIN_MODELS]
+    assert report.partial is True
