@@ -82,6 +82,74 @@ def macro() -> pd.DataFrame:
     return data.load_macro(get_paths())
 
 
+@st.cache_data(ttl=CACHE_TTL_SECONDS, show_spinner=False)
+def adjusted_closes(symbol: str) -> pd.Series:
+    """Adjusted closes (splits, bonus issues and dividends) for the quant studies."""
+    from psx_predictor.quant.risk import adjusted_closes as _adjusted
+
+    df = prices(symbol)
+    if df.empty:
+        return pd.Series(dtype=float)
+    if "symbol" not in df.columns:
+        df = df.assign(symbol=symbol)
+    return _adjusted(df)
+
+
+@st.cache_data(ttl=CACHE_TTL_SECONDS, show_spinner=False)
+def risk_view(symbol: str, horizon: int = 21) -> dict[str, Any]:
+    """Monte Carlo cone, volatility regime and expected move around results."""
+    from psx_predictor.quant.events import expected_move, results_dates
+    from psx_predictor.quant.risk import monte_carlo_cone, realised_vol
+
+    closes = adjusted_closes(symbol)
+    out: dict[str, Any] = {"closes": closes}
+    if len(closes) < 60:
+        return out
+    try:
+        out["cone"] = monte_carlo_cone(closes, horizon=horizon, n_paths=4000)
+    except ValueError:
+        pass
+    out["vol"] = realised_vol(closes)
+    all_news = data.load_news(get_paths(), symbol=symbol, limit=100_000)
+    out["move"] = expected_move(closes, results_dates(all_news, symbol))
+    return out
+
+
+@st.cache_data(ttl=CACHE_TTL_SECONDS, show_spinner=False)
+def universe_closes() -> dict[str, pd.Series]:
+    return {s: c for s in symbols() if not (c := adjusted_closes(s)).empty}
+
+
+@st.cache_data(ttl=CACHE_TTL_SECONDS, show_spinner=False)
+def pairs_scan(lookback: int = 504) -> pd.DataFrame:
+    from psx_predictor.quant.pairs import scan_pairs
+
+    sectors = {s.symbol: s.sector for s in get_config().stocks}
+    return scan_pairs(universe_closes(), lookback=lookback, sectors=sectors)
+
+
+@st.cache_data(ttl=CACHE_TTL_SECONDS, show_spinner=False)
+def oil_study(syms: tuple[str, ...]) -> dict[str, Any]:
+    from psx_predictor.quant.oil_money import (
+        oil_money_backtest,
+        oil_money_study,
+        seeded_indicators,
+    )
+
+    closes = {s: c for s in syms if not (c := adjusted_closes(s)).empty}
+    m = macro()
+    study: dict[str, Any] = dict(oil_money_study(closes, m))
+    runs = {}
+    for s, c in closes.items():
+        try:
+            runs[s] = oil_money_backtest(c, m, s)
+        except ValueError:
+            continue
+    study["runs"] = runs
+    study["seeded"] = seeded_indicators(get_paths()["raw_macro"] / "macro_raw.parquet")
+    return study
+
+
 def refresh() -> None:
     """Drop cached data so the next render reads files from disk again."""
     st.cache_data.clear()

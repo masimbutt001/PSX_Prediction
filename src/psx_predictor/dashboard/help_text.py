@@ -830,6 +830,163 @@ HELP: dict[str, HelpTopic] = {
         is blocked.
         """,
     ),
+    # ---------------------------------------------------------------- stock risk
+    "sd_risk": _t(
+        "Risk",
+        """
+        **What it is:** how much this stock could lose or gain over the next month, based
+        on how it has actually moved over the last two years.
+
+        - **VaR 95%, 1 month:** in 95 out of 100 simulated months the loss was smaller
+          than this. One month in twenty was worse.
+        - **Average loss in the worst 5%:** how bad those worst months were on average
+          (expected shortfall). It is always bigger than the VaR.
+        - **Likely range, 90%:** where the price ended in 90 of 100 simulated months.
+        - **Chance higher in a month:** share of simulated months that ended above today.
+
+        **Limits:** the simulation only knows the past two years. A shock bigger than
+        anything in that window (a devaluation, a circuit-breaker week) is not in it.
+        """,
+    ),
+    "sd_risk_cone": _t(
+        "Risk cone",
+        """
+        **What it is:** thousands of possible paths for the next 21 sessions, drawn by
+        replaying random 5-session stretches of the stock's own past daily moves. The
+        dark band holds the middle half of the paths, the light band 90 of every 100.
+
+        **How it is built:** prices are adjusted for splits, bonus issues and dividends
+        first, so a bonus issue is not mistaken for a crash. Each simulated day is capped
+        at PSX's 10% circuit limit. Replaying short stretches keeps calm and stormy spells
+        together, as they happen in real markets.
+
+        **How to read it:** a wide cone means a jumpy stock. The median path is not a
+        forecast; it mostly shows the stock's past average drift.
+        """,
+    ),
+    "sd_vol_gauge": _t(
+        "Volatility now",
+        """
+        **What it is:** how jumpy the stock has been over the last 20 sessions, as a yearly
+        figure, and where that sits against its own last three years.
+
+        - **Calm** (green): quieter than three quarters of the past.
+        - **Normal** (grey).
+        - **Stormy** (red): jumpier than 80% of the past.
+
+        **Why it matters:** volatility comes in spells. When the gauge is in the red, the
+        risk cone and stop-losses should be read wider than usual.
+        """,
+    ),
+    "sd_results_move": _t(
+        "Expected move around results",
+        """
+        **What it is:** how big a move to expect in the three sessions after a results
+        notice. PSX has no traded options, so there is no implied move to read; these are
+        measured ones.
+
+        - **From volatility now:** the average size of a 3-session move if the stock keeps
+          moving as it has over the last 20 sessions.
+        - **Typical 3-session move:** the usual size over the last two years.
+        - **After past results:** the usual size after the stock's own past results
+          notices in the stored news (needs at least 3).
+
+        **How to read it:** if the results row is well above the typical one, results
+        days move this stock a lot, so a position held through them carries extra risk.
+        """,
+    ),
+    # ---------------------------------------------------------------- quant lab
+    "ql_pairs": _t(
+        "Pairs scanner",
+        """
+        **What it is:** every pair of KMI-30 stocks is tested for whether the gap between
+        their prices keeps returning to normal (the Engle-Granger cointegration test, on
+        the last two years).
+
+        - **Test stat:** more negative is stronger. Below -3.34 passes at the 5% level.
+        - **Before:** the same test on the two years before. A pair is **stable** when it
+          passed both times.
+        - **Half-life:** sessions for a gap to close halfway.
+        - **Gap now:** how far the gap is from normal today, in standard deviations.
+
+        **Why stable matters:** with 435 pairs, about 22 pass by chance alone. A pair that
+        passes in two separate windows is far less likely to be luck.
+        """,
+    ),
+    "ql_pair_rule": _t(
+        "Long-only pair rule",
+        """
+        **What it is:** a replay of trading the gap without shorting. When the gap is 2
+        standard deviations below normal, the first stock is cheap, so the rule holds it.
+        When it is 2 above, it holds the second. It sells when the gap is back within half
+        a standard deviation, or after 40 sessions.
+
+        **How it is tested:** the hedge ratio and the normal gap come only from past
+        prices, PSX costs are paid on every trade, and it is compared with holding half in
+        each stock. The later 30% of sessions is the fairer test.
+
+        **Limits:** a gap can widen for good reasons (a takeover, a bad result) and never
+        close. The rule only ever buys, which suits a Shariah-compliant account.
+        """,
+    ),
+    "ql_oil": _t(
+        "Oil Money",
+        """
+        **What it is:** a study of whether Brent crude and the rupee drive the oil and gas
+        explorers (OGDC, PPL, MARI). Their oil and gas sales are priced off international
+        benchmarks in dollars, so their rupee earnings should follow Brent times USD/PKR.
+
+        **Timing:** Brent's daily settlement comes after the PSX close, so on any day only
+        yesterday's Brent move could have been traded on. The study keeps that in mind.
+        """,
+    ),
+    "ql_oil_corr": _t(
+        "How closely they move together",
+        """
+        **What it is:** correlation of daily (and weekly) returns, from -1 (opposite) to +1
+        (in step). Zero means no link.
+
+        - **Brent same day:** partly moves the PSX had already made before Brent settled.
+        - **Brent day before:** the tradeable link.
+        - **Brent leads, p:** a Granger test. Below 0.05 means yesterday's Brent moves help
+          predict today's stock move beyond the stock's own past.
+        - **Stock leads, p:** the same test the other way round, as a check.
+        """,
+    ),
+    "ql_lead_lag": _t(
+        "Lead-lag",
+        """
+        **What it is:** correlation of today's stock move with Brent's move a few sessions
+        earlier (positive bars on the right) or later (on the left).
+
+        **How to read it:** a tall bar at +1 means Brent moves first and the stock follows
+        a day later. If the only tall bar is at 0, they react to the same news together
+        and Brent gives no head start.
+        """,
+    ),
+    "ql_rolling": _t(
+        "Rolling correlation",
+        """
+        **What it is:** the correlation with Brent over the trailing year, day by day.
+
+        **How to read it:** a link that comes and goes is not one to trade on. Watch for
+        the line drifting towards zero, which means the stocks are following something
+        else (circular debt, the policy rate, the index).
+        """,
+    ),
+    "ql_oil_rule": _t(
+        "Oil Money rule",
+        """
+        **What it is:** buys the stock when it trades 2 standard deviations below the
+        level that Brent in rupees implies, from a fit on the last 6 months of the
+        day-before Brent price. Sells when the gap is back within half a standard
+        deviation, or after 30 sessions. Never shorts.
+
+        **How to read it:** it is compared with buying and holding the stock over the same
+        sessions, after PSX costs. The macro history is shorter than the price history, so
+        there are few trades: treat the results as a first look.
+        """,
+    ),
 }
 
 

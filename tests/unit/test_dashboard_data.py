@@ -184,7 +184,7 @@ def test_formatting_helpers() -> None:
 
 
 def test_navigation_pages_exist() -> None:
-    files = {"overview.py", "stock.py", "performance.py", "research.py", "pipeline.py"}
+    files = {"overview.py", "stock.py", "performance.py", "quant.py", "research.py", "pipeline.py"}
     assert files <= {p.name for p in VIEWS_DIR.glob("*.py")}
     assert len(build_pages()) == len(files)
 

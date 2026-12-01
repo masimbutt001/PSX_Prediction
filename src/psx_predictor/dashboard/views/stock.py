@@ -15,6 +15,7 @@ from psx_predictor.dashboard.components.help import (
     section_title,
 )
 from psx_predictor.dashboard.components.jobs_panel import run_button
+from psx_predictor.dashboard.components.quant_figures import risk_cone_chart, vol_gauge
 from psx_predictor.dashboard.components.ui import (
     disclaimer,
     fmt_pct,
@@ -296,9 +297,10 @@ with right:
                 st.warning("The latest research disagrees with the model's direction.")
 
 # ---- Tabs ----
-tab_hist, tab_news, tab_research = st.tabs(
+tab_hist, tab_risk, tab_news, tab_research = st.tabs(
     [
         ":material/history: Prediction history",
+        ":material/shield: Risk",
         ":material/newspaper: News",
         ":material/menu_book: Research",
     ]
@@ -328,6 +330,95 @@ with tab_hist:
                 "Actual move": st.column_config.NumberColumn(format="%+.2f%%"),
             },
         )
+with tab_risk:
+    inline_help(
+        "How far the price could plausibly move over the next month, and how jumpy it is now.",
+        "sd_risk",
+    )
+    rv = state.risk_view(symbol)
+    cone = rv.get("cone")
+    if cone is None:
+        st.caption("Need at least 60 sessions of prices for the risk view.")
+    else:
+        cs = cone.summary()
+        r1, r2, r3, r4 = st.columns(4)
+        r1.metric("VaR 95%, 1 month", f"-{cs['var_95']:.1%}")
+        r2.metric("Average loss in the worst 5%", f"-{cs['cvar_95']:.1%}")
+        r3.metric("Likely range, 90%", f"{cs['low_5']:,.0f} to {cs['high_95']:,.0f}")
+        r4.metric("Chance higher in a month", f"{cs['prob_up']:.0%}")
+        section_title("Risk cone, next 21 sessions", "sd_risk_cone", level=6)
+        st.plotly_chart(
+            risk_cone_chart(rv["closes"], cone),
+            width="stretch",
+            config={"displaylogo": False, "modeBarButtonsToRemove": ["lasso2d", "select2d"]},
+        )
+        st.caption(
+            f"{cone.paths:,} simulated paths built from 5-session blocks of the last "
+            f"{cone.sample_sessions} sessions of adjusted returns, each day capped at the "
+            "10% circuit limit. Prices are adjusted for splits, bonus issues and dividends."
+        )
+    vol = rv.get("vol") or {}
+    move = rv.get("move") or {}
+    if vol or move:
+        g1, g2 = st.columns(2)
+        with g1, st.container(border=True):
+            section_title("Volatility now", "sd_vol_gauge", level=6)
+            if vol:
+                st.plotly_chart(
+                    vol_gauge(vol["percentile"], vol["vol_short"]),
+                    width="stretch",
+                    config={"displayModeBar": False, "staticPlot": True},
+                )
+                st.caption(
+                    f"**{vol['regime']}**: the last {vol['short']} sessions were jumpier than "
+                    f"{vol['percentile']:.0%} of the past {vol['history_sessions']} sessions. "
+                    f"One-year volatility {vol['vol_1y']:.0%}; a typical day moves about "
+                    f"{vol['daily_move']:.1%}."
+                )
+            else:
+                st.caption("Not enough history for the volatility gauge.")
+        with g2, st.container(border=True):
+            section_title("Expected move around results", "sd_results_move", level=6)
+            if move:
+                w = move["window"]
+                rows_m = [
+                    (
+                        "From volatility now",
+                        f"±{move['vol_move']:.1%}",
+                        f"Rs {move['vol_move_rs']:,.1f}",
+                    ),
+                    (
+                        "Typical 3-session move",
+                        f"±{move['typical_move']:.1%}",
+                        f"Rs {move['typical_move'] * move['last_price']:,.1f}",
+                    ),
+                ]
+                if move.get("results_move") is not None:
+                    rows_m.append(
+                        (
+                            "After past results",
+                            f"±{move['results_move']:.1%}",
+                            f"Rs {move['results_move_rs']:,.1f}",
+                        )
+                    )
+                st.dataframe(
+                    pd.DataFrame(rows_m, columns=["Measure", "Move", "In rupees"]),
+                    hide_index=True,
+                    width="stretch",
+                )
+                if move.get("results_move") is not None:
+                    st.caption(
+                        f"Across {move['events']} past results notices the stock moved "
+                        f"{move['ratio']:.1f}x its usual {w}-session move, and rose "
+                        f"{move['up_share']:.0%} of the time."
+                    )
+                else:
+                    st.caption(
+                        f"{move['events'] or 'No'} past results notices in the stored news; "
+                        "the results row needs at least 3. The other rows still apply."
+                    )
+            else:
+                st.caption("Not enough history for the expected move.")
 with tab_news:
     inline_help(f"Headlines and announcements matched to {symbol}.", "sd_news")
     items = state.news(symbol=symbol, limit=15)

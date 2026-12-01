@@ -168,6 +168,12 @@ uv run psx backtest --strategy swing --all --oos-from 2025-06-01
 uv run psx backtest --strategy compare --all
 uv run psx backtest --strategy psar --all
 
+# Quant studies (reports in data/reports/)
+uv run psx quant risk --all --check          # Monte Carlo 1-month VaR, risk range, vol regime
+uv run psx quant pairs --backtest            # KMI-30 cointegrated pairs + long-only pair rule
+uv run psx quant oil                         # Oil Money: Brent / USD/PKR vs OGDC, PPL, MARI
+uv run psx quant results-move                # expected move around results notices
+
 # Inspect data quality and identify missing sessions or anomalies
 uv run psx data quality
 ```
@@ -332,9 +338,12 @@ src/psx_predictor/dashboard/
 │                          sector moves, last daily run, latest news
 ├── views/stock.py      -> Stock switcher, candlestick chart (1M-All, SMA 20/50, Bollinger,
 │                          volume, next-session marker), prediction card with drivers,
-│                          prediction history, news and research tabs
+│                          prediction history, risk (Monte Carlo cone, VaR, volatility
+│                          gauge, expected move around results), news and research tabs
 ├── views/performance.py-> Live track record (hit rate, Brier, calibration chart, per stock)
 │                          and the strategy backtester
+├── views/quant.py      -> Quant lab: KMI-30 pairs scanner with the long-only pair rule, and
+│                          the Oil Money study (Brent, USD/PKR and the E&P stocks)
 ├── views/research.py   -> Stock research files, score history, catalysts, risks, sources
 └── views/pipeline.py   -> Daily run steps and errors, run history, price freshness per stock
 ```
