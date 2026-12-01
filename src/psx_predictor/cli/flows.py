@@ -210,3 +210,113 @@ def backtest_cmd(
         "the basis says nothing about a rise. Trust only what holds in the later period."
     )
     console.print(f"Saved {_report(paths, 'futures_signal_test.csv', res)}")
+
+
+@flows_app.command("model-test")
+def model_test_cmd(
+    since: Annotated[
+        datetime.datetime,
+        typer.Option(formats=["%Y-%m-%d"], help="First test session (walk-forward from here)"),
+    ] = datetime.datetime(2024, 1, 1),
+    step: Annotated[int, typer.Option(help="Refit the model every this many sessions")] = 20,
+    symbol: Annotated[
+        Optional[str], typer.Option("--symbol", "-s", help="Stock(s), comma separated")
+    ] = None,
+    oos_from: Annotated[
+        Optional[datetime.datetime],
+        typer.Option("--oos-from", formats=["%Y-%m-%d"], help="Start of the later period"),
+    ] = None,
+) -> None:
+    """Would smart money and futures features make the next-day model better?
+
+    Walk-forward test of the live model (XGBoost on the technical features) with and
+    without the flow features, on the same sessions. Nothing in the live model changes.
+    """
+    from psx_predictor.backtesting.periods import default_split_date
+    from psx_predictor.flows.futures import FuturesStore, positioning
+    from psx_predictor.flows.model_test import (
+        flow_features,
+        summarise,
+        walk_forward,
+        with_flow_features,
+    )
+    from psx_predictor.models.split import DEFAULT_TECHNICAL_FEATURES
+    from psx_predictor.quant.smart_money import load_prices
+    from psx_predictor.storage.parquet_io import read_parquet
+
+    _, paths, symbols = _setup(symbol, symbol is None)
+    prices = load_prices(paths, symbols)
+    fut_rows = FuturesStore(paths).load_rows()
+    start = pd.Timestamp(since)
+    parts = []
+    for i, sym in enumerate(symbols, 1):
+        feat_path = paths["features_technical"] / f"{sym}_tech_features.parquet"
+        if not feat_path.exists() or sym not in prices:
+            console.print(f"[yellow]{sym}: no technical features or prices, skipped[/yellow]")
+            continue
+        tech = read_parquet(feat_path).reset_index(drop=True)
+        cols = [
+            c
+            for c in DEFAULT_TECHNICAL_FEATURES
+            if c in tech.columns and tech[c].notna().sum() >= 20
+        ]
+        fut = positioning(fut_rows, sym) if not fut_rows.empty else None
+        df = with_flow_features(tech, flow_features(prices[sym], fut))
+        preds = walk_forward(df, cols, start, step=step)
+        if preds.empty:
+            console.print(f"[yellow]{sym}: not enough sessions after {start.date()}[/yellow]")
+            continue
+        preds["symbol"] = sym
+        parts.append(preds)
+        console.print(f"[dim]{i}/{len(symbols)} {sym}: {preds['date'].nunique()} sessions[/dim]")
+    if not parts:
+        console.print("[bold red]Nothing to test.[/bold red]")
+        raise typer.Exit(code=1)
+    preds = pd.concat(parts, ignore_index=True)
+    split = pd.Timestamp(oos_from) if oos_from else None
+    if split is None:
+        d = default_split_date(preds["date"])
+        split = pd.Timestamp(d) if d is not None else None
+    res = summarise(preds, split)
+    for period in [p for p in ("Early", "Later", "All") if p in set(res["period"])]:
+        sub = res[res["period"] == period]
+        title = f"{period} period, next-day direction"
+        if split is not None and period != "All":
+            title += f" ({'before' if period == 'Early' else 'from'} {split.date()})"
+        t = _table(
+            title,
+            [
+                "Features",
+                "Sessions",
+                "Hit rate",
+                "Brier",
+                "AUC",
+                "BUY signals",
+                "BUY right",
+                "SELL signals",
+                "SELL right",
+                "Stocks better",
+            ],
+        )
+        for _, r in sub.iterrows():
+            t.add_row(
+                r["variant"],
+                f"{r['sessions']:,}",
+                _pct(r["hit_rate"]),
+                _num(r["brier"], ".4f"),
+                _num(r["auc"], ".3f"),
+                f"{r['buy_signals']:,}",
+                _pct(r["buy_hit"]),
+                f"{r['sell_signals']:,}",
+                _pct(r["sell_hit"]),
+                r["stocks_better_brier"],
+            )
+        console.print(t)
+    console.print(
+        "Walk-forward: refit every "
+        f"{step} sessions on all earlier sessions, scored on sessions it never saw. "
+        "Brier: lower is better, 0.250 is a coin flip. 'Stocks better' counts stocks whose "
+        "Brier score beat Price only. Trust only what holds in the later period."
+    )
+    console.print(f"Saved {_report(paths, 'flows_model_test.csv', res)}")
+    console.print(f"Saved {_report(paths, 'flows_model_test_predictions.csv', preds)}")
