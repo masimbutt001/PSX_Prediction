@@ -211,7 +211,7 @@ with left:
                 ),
                 "Money reading": st.column_config.TextColumn(width="medium"),
                 "Indicators": st.column_config.TextColumn(
-                    width="small",
+                    width="medium",
                     help="How many Chart signals read bullish and bearish today",
                 ),
             },
