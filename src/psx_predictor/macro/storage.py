@@ -279,6 +279,8 @@ class MacroStorage:
         # 5. Persist daily features table atomically
         if not dry_run and not daily_features.empty:
             write_parquet_atomic(daily_features, self.processed_file)
-            logger.info(f"Persisted {len(daily_features)} macro records to {self.processed_file}")
+            logger.info(
+                f"Persisted {len(daily_features)} macro records to {self.processed_file}"
+            )
 
         return summary

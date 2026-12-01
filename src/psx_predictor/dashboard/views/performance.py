@@ -51,7 +51,9 @@ with tab_live:
         section_title("Yesterday's calls vs. today's result", "pf_daily_calls")
         sessions = data.call_sessions(preds)
         if sessions.empty:
-            st.caption("No predictions logged yet. The daily run makes calls for the next session.")
+            st.caption(
+                "No predictions logged yet. The daily run makes calls for the next session."
+            )
         else:
             labels = {}
             for _, srow in sessions.iterrows():

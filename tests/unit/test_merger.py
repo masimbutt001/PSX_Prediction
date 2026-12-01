@@ -292,7 +292,9 @@ def test_ablation_study_runner_execution(tmp_path: Path) -> None:
         assert isinstance(r.delta_sharpe, float)
 
 
-def test_cli_features_merge_and_ablation(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_cli_features_merge_and_ablation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Test CLI commands 'psx features merge' and 'psx model ablation' via CliRunner."""
     monkeypatch.setenv("PSX_DATA_DIR", str(tmp_path))
     _create_mock_environment(tmp_path)

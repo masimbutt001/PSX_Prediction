@@ -25,7 +25,9 @@ from psx_predictor.storage.parquet_io import write_parquet_atomic
 from psx_predictor.storage.paths import ensure_directories
 
 
-def _create_synthetic_combined_dataset(n_days: int = 150, symbol: str = "OGDC") -> pd.DataFrame:
+def _create_synthetic_combined_dataset(
+    n_days: int = 150, symbol: str = "OGDC"
+) -> pd.DataFrame:
     """Create realistic multi-modal feature dataset with technical, news, and macro series."""
     np.random.seed(42)
     dates = [datetime.date(2025, 6, 1) + datetime.timedelta(days=i) for i in range(n_days)]

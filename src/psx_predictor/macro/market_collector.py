@@ -41,11 +41,9 @@ def parse_dps_home_kse100(
     cal = calendar or PSXMarketCalendar()
     soup = BeautifulSoup(html_text, "html.parser")
     panel = soup.find(
-        lambda tag: (
-            tag.name == "div"
-            and tag.get("data-name") == MarketMacroCollector.KSE100_DPS_SYMBOL
-            and "marketIndices__details" in (tag.get("class") or [])
-        )
+        lambda tag: tag.name == "div"
+        and tag.get("data-name") == MarketMacroCollector.KSE100_DPS_SYMBOL
+        and "marketIndices__details" in (tag.get("class") or [])
     )
     if not isinstance(panel, Tag):
         return []
@@ -68,7 +66,9 @@ def parse_dps_home_kse100(
     prev_close = stats.get("previous close")
     if prev_close and prev_close > 0:
         prev_day = cal.previous_trading_day(snapshot_day)
-        points.append(MarketMacroCollector._kse100_point(prev_day.isoformat(), prev_close, source))
+        points.append(
+            MarketMacroCollector._kse100_point(prev_day.isoformat(), prev_close, source)
+        )
 
     current = _number(str(panel.get("data-close") or ""))
     volume = stats.get("volume") or 0.0
@@ -333,7 +333,9 @@ class MarketMacroCollector:
             logger.info(f"Yahoo Finance returned no KSE-100 data for {yahoo_symbol}.")
         return points
 
-    def _kse100_from_dps(self, start: datetime.date, end: datetime.date) -> list[MacroDataPoint]:
+    def _kse100_from_dps(
+        self, start: datetime.date, end: datetime.date
+    ) -> list[MacroDataPoint]:
         try:
             from psx_predictor.collectors.dps_collector import DPSCollector
 
@@ -378,7 +380,9 @@ class MarketMacroCollector:
             logger.warning(f"Could not read KSE-100 from the PSX Data Portal home page: {e}")
             return []
         return [
-            p for p in points if start <= datetime.date.fromisoformat(p.observation_date) <= end
+            p
+            for p in points
+            if start <= datetime.date.fromisoformat(p.observation_date) <= end
         ]
 
     def fetch_all(

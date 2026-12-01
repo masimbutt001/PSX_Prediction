@@ -947,7 +947,9 @@ def features_merge(
             if st == "SUCCESS"
             else "N/A"
         )
-        span_str = f"{res['start_date']} -> {res['end_date']}" if res.get("start_date") else "N/A"
+        span_str = (
+            f"{res['start_date']} -> {res['end_date']}" if res.get("start_date") else "N/A"
+        )
 
         table.add_row(
             sym,
@@ -2292,7 +2294,9 @@ def schedule_run_daily(
         only_steps = [DailyPipelineStep(s) for s in step]
 
     parsed_symbols = (
-        [s.strip().upper() for s in symbols.split(",") if s.strip()] if symbols else None
+        [s.strip().upper() for s in symbols.split(",") if s.strip()]
+        if symbols
+        else None
     )
     runner = DailyPipelineRunner(console=console)
     if catch_up:
@@ -2416,7 +2420,9 @@ def health_check(
     from psx_predictor.monitoring.health import HealthStatus, SystemHealthMonitor
 
     parsed_symbols = (
-        [s.strip().upper() for s in symbols.split(",") if s.strip()] if symbols else None
+        [s.strip().upper() for s in symbols.split(",") if s.strip()]
+        if symbols
+        else None
     )
 
     monitor = SystemHealthMonitor()
@@ -2578,7 +2584,9 @@ def health_drift(
             f"Model retraining is recommended.[/bold red]"
         )
     else:
-        console.print(f"\n[bold green]Feature distributions for {sym} are stable.[/bold green]")
+        console.print(
+            f"\n[bold green]Feature distributions for {sym} are stable.[/bold green]"
+        )
 
 
 def _research_store() -> "ResearchStore":
@@ -2603,7 +2611,9 @@ def research_list(
     store = _research_store()
     files = store.scan(symbol)
     if not files:
-        console.print(f"[dim yellow]No research files found in {store.research_dir}.[/dim yellow]")
+        console.print(
+            f"[dim yellow]No research files found in {store.research_dir}.[/dim yellow]"
+        )
         return
 
     table = Table(title=f"Research files ({store.research_dir})", box=box.ROUNDED)
@@ -2692,3 +2702,5 @@ def research_show(
 
 if __name__ == "__main__":
     app()
+
+

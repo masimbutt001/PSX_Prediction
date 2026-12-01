@@ -75,7 +75,8 @@ def validate_research_data(
 
     if report.schema_version != RESEARCH_SCHEMA_VERSION:
         warnings.append(
-            f"schema_version is '{report.schema_version}', app expects '{RESEARCH_SCHEMA_VERSION}'."
+            f"schema_version is '{report.schema_version}', app expects "
+            f"'{RESEARCH_SCHEMA_VERSION}'."
         )
 
     symbol = report.symbol.strip().upper()
@@ -83,7 +84,8 @@ def validate_research_data(
         errors.append(f"symbol '{report.symbol}' does not match file name '{expected_symbol}'.")
     if expected_date and report.research_date != expected_date:
         errors.append(
-            f"research_date {report.research_date} does not match file name date {expected_date}."
+            f"research_date {report.research_date} does not match file name date "
+            f"{expected_date}."
         )
 
     extra = sorted(set(data.keys()) - EXPECTED_TOP_LEVEL_KEYS)
@@ -100,7 +102,9 @@ def validate_research_data(
 
     future_news = [n.date for n in report.news if n.date > report.research_date]
     if future_news:
-        errors.append(f"{len(future_news)} news item(s) dated after research_date (look-ahead).")
+        errors.append(
+            f"{len(future_news)} news item(s) dated after research_date (look-ahead)."
+        )
 
     scores = report.scores.model_dump()
     null_scores = [k for k, v in scores.items() if v is None]
@@ -196,7 +200,9 @@ class ResearchStore:
         files = [self.load_file(p) for p in sorted(self.research_dir.glob(pattern))]
         if symbol:
             files = [f for f in files if f.symbol == symbol.strip().upper()]
-        files.sort(key=lambda f: (f.research_date or datetime.date.min, f.path.name), reverse=True)
+        files.sort(
+            key=lambda f: (f.research_date or datetime.date.min, f.path.name), reverse=True
+        )
         return files
 
     def load_reports(self, symbol: str) -> list[ResearchReport]:

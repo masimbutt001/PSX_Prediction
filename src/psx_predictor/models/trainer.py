@@ -76,7 +76,9 @@ class ModelTrainer:
         m_type = model_type.lower().strip()
         is_ensemble = m_type in ("ensemble", "stacking")
 
-        logger.info(f"[{symbol}] Loading features and targets (combined={is_ensemble})...")
+        logger.info(
+            f"[{symbol}] Loading features and targets (combined={is_ensemble})..."
+        )
         df = self.load_feature_dataset(symbol, combined=is_ensemble)
 
         feature_cols: Optional[list[str]] = None

@@ -306,22 +306,16 @@ class FeatureDriftDetector:
         Returns:
             DriftSummary for the symbol.
         """
-        combined_file = (
-            self.storage_paths.get(
-                "features_combined", self.storage_paths["root"] / "features" / "combined"
-            )
-            / f"{symbol}.parquet"
-        )
+        combined_file = self.storage_paths.get(
+            "features_combined", self.storage_paths["root"] / "features" / "combined"
+        ) / f"{symbol}.parquet"
 
         if combined_file.exists():
             target_file = combined_file
         else:
-            tech_file = (
-                self.storage_paths.get(
-                    "features_technical", self.storage_paths["root"] / "features" / "technical"
-                )
-                / f"{symbol}.parquet"
-            )
+            tech_file = self.storage_paths.get(
+                "features_technical", self.storage_paths["root"] / "features" / "technical"
+            ) / f"{symbol}.parquet"
             target_file = tech_file
 
         if not target_file.exists():
