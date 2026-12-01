@@ -201,11 +201,47 @@ HELP: dict[str, HelpTopic] = {
         - **Bollinger:** a band two standard deviations around SMA 20. Price near the top band
           is stretched up, near the bottom band stretched down.
         - **Volume:** shares traded each day, in the lower panel.
+        - **Heikin-Ashi:** swaps the candles for "average" candles that smooth out the noise.
+          Long runs of one colour show a steady trend; a change of colour hints at a turn.
+        - **Parabolic SAR:** dots under the price in an uptrend and over it in a downtrend.
+          When the price crosses the dots, the trend has flipped. Traders use them as a
+          trailing stop.
+        - **Patterns:** markers where a candle or chart pattern appeared. Green triangles
+          under a candle are bullish (hammer, inverted hammer, RSI inverse head and
+          shoulders), red triangles over a candle are bearish (shooting star, hanging man,
+          RSI head and shoulders), and a green star marks a Bollinger W-bottom breakout.
 
         **The marker after the last candle** is the next-session forecast: a triangle up or
         down with the chance of UP.
 
         Drag to zoom into a period, double-click to zoom back out.
+        """,
+    ),
+    "sd_signals": _t(
+        "Chart signals",
+        """
+        **What it is:** what each chart pattern and indicator says on the latest session.
+
+        - **Heikin-Ashi trend:** how many smoothed candles in a row rose or fell.
+        - **Parabolic SAR:** whether the stop-and-reverse dots sit under the price
+          (uptrend) or over it (downtrend).
+        - **Awesome Oscillator:** short-term momentum (5 sessions) against longer-term
+          momentum (34 sessions). Above zero is bullish. A "saucer" is a short dip in
+          momentum that turns back up while it is still above zero.
+        - **Bollinger squeeze:** the bands are unusually narrow. Quiet markets often come
+          before a big move, but the squeeze does not say which way.
+        - **Hammer, inverted hammer, hanging man, shooting star:** one-candle reversal
+          shapes with a small body and one long shadow. Whether they are bullish or bearish
+          depends on the trend before them.
+        - **Bollinger W-bottom:** a double bottom where the second low holds inside the
+          lower band, confirmed when the price breaks above the high between the two lows.
+        - **RSI head-and-shoulders:** the classic three-peak top drawn on the RSI line
+          instead of the price, confirmed when RSI falls through the low between the
+          shoulders. The inverse version is bullish.
+
+        **How to read it:** these describe the chart. On their own they are not proven to
+        predict PSX prices; the backtests in later phases test each one against buy and
+        hold.
         """,
     ),
     "sd_stats": _t(

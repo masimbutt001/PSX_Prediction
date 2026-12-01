@@ -466,3 +466,135 @@ def latest_steps(
     order = [t.get("step") for t in base.get("tasks", [])]
     order += [s for s in tasks if s not in order]
     return base, [tasks[s] for s in order]
+
+
+# ---- Chart overlays and signals (Phase 1 indicators) -----------------------------
+
+PATTERN_COLUMNS: dict[str, tuple[str, str]] = {
+    # column: (label, "bull" | "bear")
+    "cdl_hammer": ("Hammer", "bull"),
+    "cdl_inverted_hammer": ("Inverted hammer", "bull"),
+    "cdl_hanging_man": ("Hanging man", "bear"),
+    "cdl_shooting_star": ("Shooting star", "bear"),
+    "bb_w_bottom": ("Bollinger W-bottom", "bull"),
+}
+
+
+def chart_indicators(prices: pd.DataFrame) -> pd.DataFrame:
+    """Heikin-Ashi candles, Parabolic SAR and pattern flags on the prices as traded
+    (the same scale as the candles on the chart), one row per session."""
+    from psx_predictor.features.technical import (
+        compute_awesome_oscillator,
+        compute_bollinger_bands,
+        compute_bollinger_squeeze,
+        compute_bollinger_w_bottom,
+        compute_candlestick_patterns,
+        compute_heikin_ashi,
+        compute_parabolic_sar,
+        compute_rsi,
+        compute_rsi_head_shoulders,
+    )
+
+    if prices.empty:
+        return pd.DataFrame()
+    df = prices.reset_index(drop=True)
+    close = df["close"].astype(float)
+    high = df["high"].astype(float).fillna(close) if "high" in df else close
+    low = df["low"].astype(float).fillna(close) if "low" in df else close
+    open_ = df["open"].astype(float).fillna(close) if "open" in df else close
+    bands = compute_bollinger_bands(close)
+    rsi = compute_rsi(close)
+    out: dict[str, pd.Series] = {"trade_date": df[_date_col(df)], "close": close}
+    out.update(compute_heikin_ashi(open_, high, low, close))
+    out.update(compute_parabolic_sar(high, low, close))
+    out.update(compute_awesome_oscillator(high, low, close))
+    out.update(compute_bollinger_squeeze(bands["bb_bandwidth"]))
+    out.update(compute_candlestick_patterns(open_, high, low, close))
+    out["bb_w_bottom"] = compute_bollinger_w_bottom(
+        low, close, bands["bb_lower"], bands["bb_middle"]
+    )
+    out["rsi_hs"] = compute_rsi_head_shoulders(rsi)
+    out["high"], out["low"] = high, low
+    return pd.DataFrame(out)
+
+
+def _last_fired(ind: pd.DataFrame, col: str, value: float = 1.0) -> Optional[str]:
+    hits = ind.loc[ind[col] == value, "trade_date"]
+    return str(pd.Timestamp(hits.iloc[-1]).date()) if len(hits) else None
+
+
+def signal_summary(ind: pd.DataFrame) -> list[dict[str, str]]:
+    """Plain-language reading of each Phase 1 indicator on the latest session."""
+    if ind.empty:
+        return []
+    last = ind.iloc[-1]
+    rows: list[dict[str, str]] = []
+
+    def tone(v: float) -> str:
+        return "Bullish" if v > 0 else "Bearish" if v < 0 else "Neutral"
+
+    streak = float(last.get("ha_streak", np.nan))
+    if np.isfinite(streak):
+        n = int(abs(streak))
+        rows.append(
+            {
+                "Indicator": "Heikin-Ashi trend",
+                "Reading": tone(streak),
+                "Detail": f"{n} {'rising' if streak > 0 else 'falling'} candle"
+                + ("s" if n != 1 else "")
+                + " in a row",
+            }
+        )
+    sar_dir = float(last.get("psar_dir", np.nan))
+    if np.isfinite(sar_dir):
+        rows.append(
+            {
+                "Indicator": "Parabolic SAR",
+                "Reading": tone(sar_dir),
+                "Detail": f"Stop-and-reverse level {float(last['psar']):,.2f} "
+                + ("below" if sar_dir > 0 else "above")
+                + " the price",
+            }
+        )
+    ao = float(last.get("ao", np.nan))
+    if np.isfinite(ao):
+        saucer = _last_fired(ind, "ao_saucer", 1.0)
+        rows.append(
+            {
+                "Indicator": "Awesome Oscillator",
+                "Reading": tone(ao),
+                "Detail": ("Above" if ao > 0 else "Below")
+                + " zero"
+                + (f"; last bullish saucer {saucer}" if saucer else ""),
+            }
+        )
+    rank = float(last.get("bb_bw_rank_126", np.nan))
+    if np.isfinite(rank):
+        rows.append(
+            {
+                "Indicator": "Bollinger squeeze",
+                "Reading": "Squeeze" if rank <= 0.1 else "No squeeze",
+                "Detail": f"Bands narrower than on {1 - rank:.0%} of the last 126 sessions",
+            }
+        )
+    for col, (label, kind) in PATTERN_COLUMNS.items():
+        when = _last_fired(ind, col)
+        rows.append(
+            {
+                "Indicator": label,
+                "Reading": ("Bullish" if kind == "bull" else "Bearish")
+                if when == str(pd.Timestamp(last["trade_date"]).date())
+                else "Not today",
+                "Detail": f"Last seen {when}" if when else "Not seen in this history",
+            }
+        )
+    top, bottom = _last_fired(ind, "rsi_hs", -1.0), _last_fired(ind, "rsi_hs", 1.0)
+    today = str(pd.Timestamp(last["trade_date"]).date())
+    rows.append(
+        {
+            "Indicator": "RSI head-and-shoulders",
+            "Reading": "Bearish" if top == today else "Bullish" if bottom == today else "Not today",
+            "Detail": f"Last top {top or 'none'}; last inverse {bottom or 'none'}",
+        }
+    )
+    return rows
