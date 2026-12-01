@@ -189,3 +189,112 @@ def lines_chart(
     if percent:
         fig.update_yaxes(tickformat=".0%")
     return fig
+
+
+def weights_chart(
+    weights: pd.DataFrame, methods: list[str], names: dict[str, str], mode: Optional[Mode] = None
+) -> go.Figure:
+    """Horizontal grouped bars: each stock's weight under each scheme."""
+    p = palette(mode)
+    colors = [p.muted, p.accent, p.up, p.sma20, p.sma50]
+    order = weights[methods[-1]].sort_values().index
+    fig = go.Figure()
+    for i, m in enumerate(methods):
+        fig.add_trace(
+            go.Bar(
+                y=list(order),
+                x=weights.loc[order, m],
+                orientation="h",
+                name=names.get(m, m),
+                marker_color=colors[i % len(colors)],
+                hovertemplate=f"%{{y}} {names.get(m, m)}: %{{x:.1%}}<extra></extra>",
+            )
+        )
+    style_figure(fig, height=max(320, 22 * len(order)), mode=mode)
+    fig.update_layout(barmode="group", hovermode="closest", legend={"orientation": "h", "y": 1.04})
+    fig.update_xaxes(tickformat=".1%")
+    fig.update_yaxes(gridcolor="rgba(0,0,0,0)", tickfont={"family": None})
+    return fig
+
+
+def network_chart(
+    nodes: pd.DataFrame,
+    edges: pd.DataFrame,
+    size_by: Optional[pd.Series] = None,
+    mode: Optional[Mode] = None,
+) -> go.Figure:
+    """Minimum spanning tree: stocks close together move together; colour is the group."""
+    p = palette(mode)
+    colors = [p.accent, p.sma20, p.sma50, p.up, p.down, p.muted, p.warn]
+    fig = go.Figure()
+    xs: list[Optional[float]] = []
+    ys: list[Optional[float]] = []
+    for _, e in edges.iterrows():
+        xs += [float(nodes.loc[e["a"], "x"]), float(nodes.loc[e["b"], "x"]), None]
+        ys += [float(nodes.loc[e["a"], "y"]), float(nodes.loc[e["b"], "y"]), None]
+    fig.add_trace(
+        go.Scatter(
+            x=xs,
+            y=ys,
+            mode="lines",
+            line={"color": p.border, "width": 1.2},
+            hoverinfo="skip",
+            showlegend=False,
+        )
+    )
+    sizes = (
+        10 + 120 * size_by.reindex(nodes.index).fillna(0).to_numpy()
+        if size_by is not None
+        else np.full(len(nodes), 14.0)
+    )
+    fig.add_trace(
+        go.Scatter(
+            x=nodes["x"],
+            y=nodes["y"],
+            mode="markers+text",
+            text=list(nodes.index),
+            textposition="top center",
+            textfont={"size": 10, "color": p.text},
+            marker={
+                "size": sizes,
+                "color": [colors[(int(c) - 1) % len(colors)] for c in nodes["cluster"]],
+                "line": {"color": p.surface, "width": 1},
+            },
+            customdata=np.c_[nodes["cluster"], nodes["degree"], nodes["avg_corr"]],
+            hovertemplate=(
+                "%{text}<br>group %{customdata[0]} · %{customdata[1]} links · "
+                "avg corr %{customdata[2]:.2f}<extra></extra>"
+            ),
+            showlegend=False,
+        )
+    )
+    style_figure(fig, height=420, mode=mode)
+    fig.update_layout(hovermode="closest")
+    fig.update_xaxes(visible=False)
+    fig.update_yaxes(visible=False, scaleanchor="x")
+    return fig
+
+
+def correlation_heatmap(
+    corr: pd.DataFrame, order: list[str], mode: Optional[Mode] = None
+) -> go.Figure:
+    """Correlation matrix with stocks ordered by group."""
+    p = palette(mode)
+    c = corr.loc[order, order]
+    fig = go.Figure(
+        go.Heatmap(
+            z=c.to_numpy(),
+            x=order,
+            y=order,
+            zmin=-1,
+            zmax=1,
+            colorscale=[[0.0, p.down], [0.5, p.surface2], [1.0, p.accent]],
+            hovertemplate="%{y} / %{x}: %{z:.2f}<extra></extra>",
+            colorbar={"thickness": 10},
+        )
+    )
+    style_figure(fig, height=520, mode=mode)
+    fig.update_layout(hovermode="closest")
+    fig.update_yaxes(autorange="reversed", tickfont={"size": 9})
+    fig.update_xaxes(tickfont={"size": 9})
+    return fig
