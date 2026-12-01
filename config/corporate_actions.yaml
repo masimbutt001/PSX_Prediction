@@ -1,0 +1,18 @@
+# Corporate actions entered by hand. Most history comes from Yahoo Finance via
+# `psx data corporate-actions` (saved under data/processed/corporate_actions/, not in git).
+# Add rows here for stocks Yahoo does not cover (ENGROH, GAL, HUBC at last check) or
+# to correct a Yahoo row. A manual row replaces a fetched row of the same kind within
+# 10 days of it.
+#
+# Fields:
+#   symbol:   PSX ticker
+#   ex_date:  first session without the entitlement (YYYY-MM-DD). For splits and bonus
+#             issues a date within a week is fine: it is matched to the price gap.
+#   bonus:    bonus issue in percent (10 = 1 bonus share for every 10 held)
+#   split:    share split as "after:before" (e.g. "5:1")
+#   dividend: cash dividend in PKR per share, as paid on that day (50% of a Rs 10 share = 5)
+#
+# Example:
+#   - {symbol: HUBC, ex_date: 2025-10-10, dividend: 5.0}
+#   - {symbol: GAL, ex_date: 2024-10-20, bonus: 10}
+actions: []

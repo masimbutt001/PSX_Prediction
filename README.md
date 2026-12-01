@@ -153,6 +153,15 @@ uv run psx data update
 # Update a subset of symbols
 uv run psx data update --symbols SYS,ENGROH
 
+# Fetch split, bonus-issue and dividend history (Yahoo Finance) so prices are adjusted.
+# Saved under data/processed/corporate_actions/; the daily pipeline refreshes it weekly.
+# Add stocks Yahoo lacks by hand in config/corporate_actions.yaml.
+uv run psx data corporate-actions
+uv run psx data corporate-actions --show
+
+# Swing backtest on every stock, with an early vs later (out-of-sample) split
+uv run psx backtest --strategy swing --all --oos-from 2025-06-01
+
 # Inspect data quality and identify missing sessions or anomalies
 uv run psx data quality
 ```
