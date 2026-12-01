@@ -196,7 +196,9 @@ def test_scan_pairs_ranks_the_real_pair_first_and_flags_stability() -> None:
     top = scan.iloc[0]
     assert {top["a"], top["b"]} == {"AAA", "BBB"}
     assert top["cointegrated"] and top["stable"] and top["same_sector"]
-    assert scan["adf_t"].is_monotonic_increasing
+    passing = scan[scan["cointegrated"]]
+    assert scan.head(len(passing))["cointegrated"].all()
+    assert passing[~passing["stable"]]["adf_t"].is_monotonic_increasing
     # Symbol order does not change the answer.
     swapped = scan_pairs({"BBB": b, "AAA": a}, lookback=400)
     assert swapped.iloc[0]["adf_t"] == pytest.approx(top["adf_t"])

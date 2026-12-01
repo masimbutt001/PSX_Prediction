@@ -54,6 +54,10 @@ with tab_pairs:
                 "Pair": view["a"] + " / " + view["b"],
                 "Same sector": view["same_sector"].map({True: "yes", False: ""}),
                 "Test stat": view["adf_t"].round(2),
+                "Passes": [
+                    "yes" if c else ("no" if w else "no, leg reverts alone")
+                    for c, w in zip(view["cointegrated"], view["legs_wander"], strict=True)
+                ],
                 "Before": view["prior_adf_t"].round(2),
                 "Half-life, sessions": view["half_life"].round(0),
                 "Daily corr": view["corr"].round(2),

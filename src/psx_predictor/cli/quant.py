@@ -190,7 +190,7 @@ def pairs_cmd(
             f"{r['a']} / {r['b']}",
             sec,
             _num(r["adf_t"]),
-            "yes" if r["cointegrated"] else "no",
+            "yes" if r["cointegrated"] else ("no" if r["legs_wander"] else "no, leg reverts alone"),
             _num(r["prior_adf_t"]),
             "yes" if r["stable"] else "no",
             _num(r["half_life"], ".0f"),
@@ -201,7 +201,9 @@ def pairs_cmd(
     expected = 0.05 * len(scan)
     console.print(
         f"About {expected:.0f} of {len(scan)} pairs would pass at 5% by chance alone, so only "
-        "'Stable' pairs (also passed on the two years before) are worth a look."
+        "'Stable' pairs (also passed on the two years before) are worth a look. 'Leg reverts "
+        "alone': one stock swings around a flat level by itself, so the test says nothing "
+        "about the pair."
     )
     console.print(f"Saved {_report(paths, 'pairs_scan.csv', scan)}")
     if not backtest:

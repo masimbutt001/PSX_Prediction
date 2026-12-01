@@ -104,8 +104,9 @@ def scan_pairs(
 
     Columns: a, b, sector_a, sector_b, same_sector, beta, adf_t, cointegrated,
     legs_wander (neither stock mean-reverts on its own, which the test assumes),
-    prior_adf_t, stable, half_life, corr, z_now, sessions. Strongest (most negative
-    adf_t) first. The leg named `a` is the one regressed on `b`.
+    prior_adf_t, stable, half_life, corr, z_now, sessions. Stable pairs first, then
+    other passing pairs, then the rest, each strongest (most negative adf_t) first.
+    The leg named `a` is the one regressed on `b`.
     """
     rows: list[dict[str, Any]] = []
     sectors = sectors or {}
@@ -161,7 +162,10 @@ def scan_pairs(
     out = pd.DataFrame(rows)
     if out.empty:
         return out
-    return out.sort_values("adf_t").reset_index(drop=True)
+    # Pairs that pass come first (stable ones on top), then the rest, strongest first.
+    return out.sort_values(
+        ["stable", "cointegrated", "adf_t"], ascending=[False, False, True]
+    ).reset_index(drop=True)
 
 
 def rolling_spread(
