@@ -298,3 +298,91 @@ def correlation_heatmap(
     fig.update_yaxes(autorange="reversed", tickfont={"size": 9})
     fig.update_xaxes(tickfont={"size": 9})
     return fig
+
+
+def smart_money_chart(
+    frame: pd.DataFrame, sessions: int = 126, mode: Optional[Mode] = None
+) -> go.Figure:
+    """Price with heavy-volume markers, the daily score, and the A/D line against OBV."""
+    from plotly.subplots import make_subplots
+
+    p = palette(mode)
+    f = frame.tail(sessions)
+    x = pd.to_datetime(pd.Series(list(f.index)))
+    fig = make_subplots(
+        rows=3,
+        cols=1,
+        shared_xaxes=True,
+        row_heights=[0.5, 0.22, 0.28],
+        vertical_spacing=0.04,
+        specs=[[{}], [{}], [{"secondary_y": True}]],
+    )
+    fig.add_trace(
+        go.Scatter(x=x, y=f["close"], name="Price", line={"color": p.text, "width": 1.5}),
+        row=1,
+        col=1,
+    )
+    markers = (
+        ("spike_up", "Heavy buying", "triangle-up", p.up),
+        ("spike_down", "Heavy selling", "triangle-down", p.down),
+        ("absorption", "Absorption", "diamond", p.warn),
+        ("bull_divergence", "Bullish divergence", "circle-open", p.up),
+        ("bear_divergence", "Bearish divergence", "circle-open", p.down),
+    )
+    for col, name, symbol, color in markers:
+        hit = f[col].to_numpy(dtype=bool)
+        if not hit.any():
+            continue
+        # Divergences mark the first session of each run only, so the chart stays readable.
+        if "divergence" in col:
+            prev = np.r_[False, hit[:-1]]
+            hit = hit & ~prev
+        fig.add_trace(
+            go.Scatter(
+                x=x[hit],
+                y=f["close"].to_numpy()[hit],
+                mode="markers",
+                name=name,
+                marker={"symbol": symbol, "size": 9, "color": color, "line": {"width": 1.5}},
+                customdata=f["rel_volume"].to_numpy()[hit],
+                hovertemplate=f"{name}: %{{customdata:.1f}}x avg volume<extra></extra>",
+            ),
+            row=1,
+            col=1,
+        )
+    score = f["score"]
+    fig.add_trace(
+        go.Bar(
+            x=x,
+            y=score,
+            name="Score",
+            marker={"color": [p.up if v >= 0 else p.down for v in score.fillna(0)]},
+            hovertemplate="Score %{y:+.0f}<extra></extra>",
+            showlegend=False,
+        ),
+        row=2,
+        col=1,
+    )
+    for level in (40, 15, -15, -40):
+        fig.add_hline(y=level, line={"color": p.muted, "width": 1, "dash": "dot"}, row=2, col=1)
+    fig.add_trace(
+        go.Scatter(x=x, y=f["ad_line"], name="A/D line", line={"color": p.accent, "width": 1.4}),
+        row=3,
+        col=1,
+        secondary_y=False,
+    )
+    fig.add_trace(
+        go.Scatter(
+            x=x, y=f["obv"], name="OBV", line={"color": p.sma50, "width": 1.2, "dash": "dot"}
+        ),
+        row=3,
+        col=1,
+        secondary_y=True,
+    )
+    style_figure(fig, height=520, mode=mode)
+    fig.update_layout(legend={"orientation": "h", "y": 1.06, "x": 0}, bargap=0.1)
+    fig.update_yaxes(tickformat=",.0f", row=1, col=1)
+    fig.update_yaxes(range=[-100, 100], title_text="Score", row=2, col=1)
+    fig.update_yaxes(showticklabels=False, row=3, col=1)
+    fig.update_yaxes(showticklabels=False, row=3, col=1, secondary_y=True)
+    return fig

@@ -44,6 +44,38 @@ def chart_indicators(symbol: str) -> pd.DataFrame:
 
 
 @st.cache_data(ttl=CACHE_TTL_SECONDS, show_spinner=False)
+def smart_money(symbol: str) -> pd.DataFrame:
+    """Daily accumulation/distribution footprints and score for one stock."""
+    from psx_predictor.quant.smart_money import smart_money_frame
+
+    return smart_money_frame(prices(symbol))
+
+
+@st.cache_data(ttl=CACHE_TTL_SECONDS, show_spinner=False)
+def smart_money_board() -> pd.DataFrame:
+    """Latest smart money score for every stock in the universe, highest first."""
+    from psx_predictor.quant.smart_money import latest_reading
+
+    rows = []
+    for sym in symbols():
+        r = latest_reading(sym, smart_money(sym))
+        if r is not None:
+            rows.append(r.to_row())
+    if not rows:
+        return pd.DataFrame()
+    return pd.DataFrame(rows).sort_values("score", ascending=False).reset_index(drop=True)
+
+
+@st.cache_data(ttl=CACHE_TTL_SECONDS, show_spinner=False)
+def smart_money_test() -> dict[str, pd.DataFrame]:
+    """How later returns followed each score bucket across the universe."""
+    from psx_predictor.quant.smart_money import score_backtest
+
+    frames = {sym: smart_money(sym) for sym in symbols()}
+    return score_backtest({s: f for s, f in frames.items() if not f.empty})
+
+
+@st.cache_data(ttl=CACHE_TTL_SECONDS, show_spinner=False)
 def research_stances() -> dict[str, str]:
     """Latest valid research stance per symbol (empty when no research files)."""
     try:

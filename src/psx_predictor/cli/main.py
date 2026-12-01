@@ -14,6 +14,7 @@ from rich.table import Table
 
 from psx_predictor import __version__
 from psx_predictor.cli.quant import quant_app
+from psx_predictor.cli.smart_money import smart_money_app
 from psx_predictor.config.loader import load_config
 from psx_predictor.storage.duckdb_client import DuckDBClient
 from psx_predictor.storage.parquet_io import read_parquet
@@ -60,6 +61,7 @@ app.add_typer(schedule_app, name="schedule")
 app.add_typer(health_app, name="health")
 app.add_typer(research_app, name="research")
 app.add_typer(quant_app, name="quant")
+app.add_typer(smart_money_app, name="smartmoney")
 
 console = Console()
 
