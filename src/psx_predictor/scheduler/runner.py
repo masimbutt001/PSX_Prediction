@@ -279,7 +279,19 @@ class DailyPipelineRunner:
         merger = MultiModalFeatureMerger(storage_paths=self.paths)
         merge_res = merger.merge_universe(symbols=symbols, save=True)
 
-        return f"Built technical & combined features for {len(merge_res['symbols'])} stocks"
+        msg = f"Built technical & combined features for {len(merge_res['symbols'])} stocks"
+        try:
+            from psx_predictor.quant.smart_money import load_prices, scan
+
+            board = scan(load_prices(self.paths, symbols))
+            if not board.empty:
+                out_dir = self.paths["reports"]
+                out_dir.mkdir(parents=True, exist_ok=True)
+                board.to_csv(out_dir / "smart_money_scan.csv", index=False)
+                msg += f"; smart money scores for {len(board)} stocks"
+        except Exception as exc:  # the scores are a display aid; never fail the run
+            logger.warning(f"Could not save smart money scores: {exc}")
+        return msg
 
     def _step_generate_predictions(self, dry_run: bool) -> str:
         """Step 5: Run model inference across active universe and record forecasts."""

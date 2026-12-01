@@ -238,6 +238,33 @@ with right:
         with l2:
             run_button("Run now", "run_pipeline", key="ov_run_pipeline", width="stretch")
 
+    board = state.smart_money_board()
+    with st.container(border=True):
+        section_title("Smart money, latest session", "ov_smart_money")
+        if board.empty:
+            st.caption("Not enough price history for the smart money scores yet.")
+        else:
+            top = board[board["score"] >= 15].head(5)
+            bottom = board[board["score"] <= -15].sort_values("score").head(5)
+
+            def _rows(frame: pd.DataFrame) -> str:
+                return "".join(
+                    f'<div class="psx-row"><b style="min-width:64px">{text(r["symbol"])}</b>'
+                    f'<span class="psx-note psx-{"up" if r["score"] > 0 else "down"}">'
+                    f'{float(r["score"]):+.0f}</span>'
+                    f'<span class="psx-muted" style="font-size:12px">{text(r["label"])}</span>'
+                    "</div>"
+                    for _, r in frame.iterrows()
+                )
+
+            st.html(
+                '<div class="psx-label">Accumulation</div>'
+                + (_rows(top) or '<div class="psx-muted">None today</div>')
+                + '<div class="psx-label" style="margin-top:8px">Distribution</div>'
+                + (_rows(bottom) or '<div class="psx-muted">None today</div>')
+            )
+            st.caption("Footprints in price and volume, not proof of who traded.")
+
     headlines = state.news(limit=5)
     with st.container(border=True):
         section_title("Latest news", "ov_news")

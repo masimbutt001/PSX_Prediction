@@ -32,11 +32,12 @@ def _pct(v: object) -> str:
     return "—" if v is None or pd.isna(v) else f"{float(v):+.1%}"  # type: ignore[arg-type]
 
 
-tab_port, tab_pairs, tab_oil = st.tabs(
+tab_port, tab_pairs, tab_oil, tab_money = st.tabs(
     [
         ":material/pie_chart: Portfolio builder",
         ":material/compare_arrows: Pairs scanner",
         ":material/oil_barrel: Oil Money",
+        ":material/account_balance: Smart money test",
     ]
 )
 
@@ -277,5 +278,55 @@ with tab_oil:
                 "(from a trailing 6-month fit on the day-before Brent price), sells when the "
                 "gap closes or after 30 sessions."
             )
+
+with tab_money:
+    inline_help(
+        "Did stocks do better than usual after a high smart money score, and worse after "
+        "a low one? Every KMI-30 stock and session, split into the early and later period.",
+        "ql_smart_money",
+    )
+    test = state.smart_money_test()
+    buckets, auc = test["buckets"], test["auc"]
+    if buckets.empty:
+        st.caption("Not enough price history to test the smart money score.")
+    else:
+        horizon = st.segmented_control(
+            "Horizon",
+            [5, 10, 20],
+            default=10,
+            format_func=lambda h: f"Next {h} sessions",
+            key="ql_sm_h",
+        ) or 10
+        split = auc["split_date"].iloc[0] if not auc.empty else None
+        periods = [p for p in ("Later", "Early", "All") if p in set(buckets["period"])]
+        cols = st.columns(len(periods))
+        for col, period in zip(cols, periods, strict=True):
+            sub = buckets[(buckets["period"] == period) & (buckets["horizon"] == horizon)]
+            a = auc[(auc["period"] == period) & (auc["horizon"] == horizon)]
+            with col, st.container(border=True):
+                title = {"Later": "Later period", "Early": "Early period", "All": "All"}[period]
+                if split is not None and period != "All":
+                    title += f" ({'from' if period == 'Later' else 'before'} {split:%b %Y})"
+                st.markdown(f"**{title}**")
+                st.dataframe(
+                    pd.DataFrame(
+                        {
+                            "Reading": sub["label"],
+                            "Sessions": sub["sessions"],
+                            "Avg return": sub["avg_return"].map(_pct),
+                            "vs usual": sub["excess_vs_usual"].map(_pct),
+                            "Rose": sub["hit_rate"].map(lambda v: f"{v:.0%}"),
+                        }
+                    ),
+                    hide_index=True,
+                    width="stretch",
+                )
+                if not a.empty and pd.notna(a["auc"].iloc[0]):
+                    st.caption(f"AUC {float(a['auc'].iloc[0]):.3f} (0.500 means no signal)")
+        st.caption(
+            "'vs usual' compares each stock with its own average return over the same "
+            "horizon, which is what buy-and-hold earned. Windows overlap, so gaps under "
+            "about half a percent are noise. Trust only what holds in the later period."
+        )
 
 disclaimer()

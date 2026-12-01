@@ -161,6 +161,18 @@ HELP: dict[str, HelpTopic] = {
         computer. **Open pipeline details** shows the error and lets you rerun one step.
         """,
     ),
+    "ov_smart_money": _t(
+        "Smart money, latest session",
+        """
+        **What it is:** the KMI-30 stocks with the strongest accumulation and distribution
+        readings on the latest session, from the smart money score on each Stock page.
+
+        **How to read it:** a high score means heavy-volume days closed strong and more
+        volume traded on up days. A low score means the opposite. It shows footprints in
+        the daily bars, not who traded, so open the stock and check the reasons. The daily
+        run also saves the full list to the reports folder.
+        """,
+    ),
     "ov_news": _t(
         "Latest news",
         """
@@ -215,6 +227,44 @@ HELP: dict[str, HelpTopic] = {
         down with the chance of UP.
 
         Drag to zoom into a period, double-click to zoom back out.
+        """,
+    ),
+    "sd_smart_money": _t(
+        "Smart money",
+        """
+        **What it is:** a score from -100 to +100 that reads the footprints big buyers and
+        sellers leave in daily price and volume. Above +15 reads as accumulation, below -15
+        as distribution, and beyond 40 either way as strong.
+
+        **What goes into it:**
+        - **Money flow (Chaikin, 20 sessions):** whether the stock closes near the high or
+          the low of the day, weighted by volume. Big buyers tend to push closes up.
+        - **Volume flow (OBV, 20 sessions):** whether more shares traded on up days or on
+          down days.
+        - **Heavy days (last 10 sessions):** days with at least twice the usual volume that
+          closed strong or weak, breakouts to a 20-day high or low on that volume, and
+          absorption (heavy volume but the price barely moved).
+        - **Divergence:** the price fell over 20 sessions while volume kept flowing in
+          (bullish), or rose while volume flowed out (bearish).
+
+        **How to read it:** it is a clue to check, not proof. It cannot see who traded, and
+        on PSX pumps and retail rushes also make heavy volume. The Smart money test in the
+        Quant lab shows how later returns followed each reading.
+        """,
+    ),
+    "sd_smart_money_chart": _t(
+        "Smart money footprints chart",
+        """
+        **Top:** the price, with green triangles on heavy-volume up days that closed near
+        the high, red triangles on heavy-volume down days that closed near the low, amber
+        diamonds on absorption days and open circles where a divergence started.
+
+        **Middle:** the daily score. Dotted lines mark the accumulation and distribution
+        levels.
+
+        **Bottom:** the Accumulation/Distribution line and On-Balance Volume. When they climb
+        while the price goes sideways or down, buying is running ahead of the price. When
+        they fall while the price rises, the rally has less volume behind it.
         """,
     ),
     "sd_signals": _t(
@@ -896,6 +946,25 @@ HELP: dict[str, HelpTopic] = {
         """,
     ),
     # ---------------------------------------------------------------- quant lab
+    "ql_smart_money": _t(
+        "Smart money test",
+        """
+        **What it is:** a check of whether the smart money score has said anything about
+        what came next. Every session of every stock is put in a bucket by its score, and
+        the return over the next 5, 10 or 20 sessions is averaged per bucket.
+
+        **How to read it:**
+        - **vs usual** is the bucket's return minus that stock's own average return over
+          the same horizon, which is what simply holding it earned. Positive for
+          accumulation and negative for distribution would mean the score helps.
+        - **AUC** is the chance that, of two sessions, the one followed by a rise had the
+          higher score. 0.5 means no signal; 0.55 would already be useful.
+        - The **later period** is the last 30 percent of sessions. Only trust a pattern
+          that holds there too.
+
+        Neighbouring sessions share most of their future window, so small gaps are noise.
+        """,
+    ),
     "ql_pairs": _t(
         "Pairs scanner",
         """

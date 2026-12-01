@@ -15,7 +15,11 @@ from psx_predictor.dashboard.components.help import (
     section_title,
 )
 from psx_predictor.dashboard.components.jobs_panel import run_button
-from psx_predictor.dashboard.components.quant_figures import risk_cone_chart, vol_gauge
+from psx_predictor.dashboard.components.quant_figures import (
+    risk_cone_chart,
+    smart_money_chart,
+    vol_gauge,
+)
 from psx_predictor.dashboard.components.ui import (
     disclaimer,
     fmt_pct,
@@ -297,9 +301,10 @@ with right:
                 st.warning("The latest research disagrees with the model's direction.")
 
 # ---- Tabs ----
-tab_hist, tab_risk, tab_news, tab_research = st.tabs(
+tab_hist, tab_money, tab_risk, tab_news, tab_research = st.tabs(
     [
         ":material/history: Prediction history",
+        ":material/account_balance: Smart money",
         ":material/shield: Risk",
         ":material/newspaper: News",
         ":material/menu_book: Research",
@@ -329,6 +334,50 @@ with tab_hist:
                 ),
                 "Actual move": st.column_config.NumberColumn(format="%+.2f%%"),
             },
+        )
+with tab_money:
+    inline_help(
+        "Footprints big buyers and sellers leave in price and volume: heavy-volume days, "
+        "where the stock closes in its range, and money flow running ahead of the price.",
+        "sd_smart_money",
+    )
+    from psx_predictor.quant.smart_money import latest_reading
+
+    sm = state.smart_money(symbol)
+    reading = latest_reading(symbol, sm)
+    if reading is None:
+        st.caption("Need at least 40 sessions of prices with volume for the smart money view.")
+    else:
+        row = reading.to_row()
+        m1, m2, m3, m4 = st.columns(4)
+        chg = row["score_change_5d"]
+        m1.metric(
+            "Smart money score",
+            f"{reading.score:+.0f}",
+            None if chg is None else f"{chg:+.0f} in 5 sessions",
+        )
+        m2.metric("Reading", reading.label)
+        m3.metric("Money flow, 20d", f"{reading.cmf:+.2f}")
+        m4.metric(
+            "Heavy days up / down, 10d",
+            f"{reading.spikes_up} / {reading.spikes_down}",
+        )
+        if reading.reasons:
+            st.html(
+                '<ul style="margin:4px 0 8px 18px;padding:0">'
+                + "".join(f"<li>{text(r)}</li>" for r in reading.reasons)
+                + "</ul>"
+            )
+        section_title("Footprints, last 6 months", "sd_smart_money_chart", level=6)
+        st.plotly_chart(
+            smart_money_chart(sm),
+            width="stretch",
+            config={"displaylogo": False, "modeBarButtonsToRemove": ["lasso2d", "select2d"]},
+        )
+        st.caption(
+            "Prices and volume are adjusted for splits and bonus issues. The score shows "
+            "footprints, not who traded: pumps and retail rushes leave them too. See the "
+            "Smart money test in the Quant lab for how the score has done."
         )
 with tab_risk:
     inline_help(
