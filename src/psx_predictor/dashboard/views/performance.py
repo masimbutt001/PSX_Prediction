@@ -6,7 +6,13 @@ import streamlit as st
 
 from psx_predictor.backtesting.metrics import calculate_backtest_metrics
 from psx_predictor.backtesting.periods import split_summary
-from psx_predictor.backtesting.simulator import BacktestSimulator, TransactionCostModel
+from psx_predictor.backtesting.strategies import (
+    STRATEGIES,
+    WARMUP_SESSIONS,
+    compare_strategies,
+    run_strategy,
+    summarize_comparison,
+)
 from psx_predictor.backtesting.swing import (
     STRATEGY_NAME as SWING,
 )
@@ -287,6 +293,22 @@ def _swing_inputs(sym: str) -> tuple[list, object]:  # type: ignore[type-arg]
     return blackout_windows_from_news(news, sym), market_uptrend(state.macro())
 
 
+@st.cache_data(ttl=600, show_spinner="Backtesting every strategy on every stock…")
+def _comparison(cash: float, rf: float) -> pd.DataFrame:
+    """Every library strategy and the swing strategy on every stock."""
+
+    def swing_inputs(sym: str) -> dict:  # type: ignore[type-arg]
+        w, mk = _swing_inputs(sym)
+        return {"blackout_windows": w, "market_filter": mk}
+
+    return compare_strategies(
+        {s: state.prices(s) for s in state.symbols()},
+        initial_cash=cash,
+        risk_free_rate=rf,
+        swing_inputs=swing_inputs,
+    )
+
+
 @st.cache_data(ttl=300, show_spinner="Backtesting every stock…")
 def _universe_table(cfg: SwingStrategyConfig, cash: float, rf: float) -> list[dict]:  # type: ignore[type-arg]
     """One summary row per stock with enough history, for the same swing rules."""
@@ -483,11 +505,12 @@ with tab_bt:
             index=syms.index(state.selected_symbol()) if state.selected_symbol() in syms else 0,
         )
         strategy = (
-            c_strat.segmented_control(
+            c_strat.selectbox(
                 "Strategy",
-                [SWING, "SMA crossover 10/30", "1-day momentum", "Buy and hold"],
-                default=SWING,
+                [SWING, *(x.name for x in STRATEGIES.values())],
                 key="bt_strategy",
+                help="Swing pullback, or a strategy from the quant-trading library. "
+                "Every one is compared with buy and hold over the same sessions.",
             )
             or SWING
         )
@@ -558,25 +581,17 @@ with tab_bt:
             )
         else:
             render_swing(sym, df, swing_cfg, float(cash), float(rf))
-    elif len(df) < 30:
-        st.warning(f"Need at least 30 sessions of prices for {sym} (have {len(df)}).")
+    elif len(df) <= WARMUP_SESSIONS + 20:
+        st.warning(
+            f"Library strategies need more than {WARMUP_SESSIONS + 20} sessions of prices for "
+            f"{sym} (have {len(df)}); the first {WARMUP_SESSIONS} only warm up the indicators."
+        )
     else:
-        if strategy.startswith("SMA"):
-            signals = np.where(
-                df["close"].rolling(10).mean() > df["close"].rolling(30).mean(), 1.0, 0.0
-            )
-        elif strategy.startswith("1-day"):
-            signals = np.where(df["close"].pct_change().fillna(0.0) > 0.0, 1.0, 0.0)
-        else:
-            signals = np.ones(len(df), dtype=float)
-
-        def run(sig: np.ndarray, name: str):  # type: ignore[no-untyped-def]
-            return BacktestSimulator(
-                initial_cash=float(cash), cost_model=TransactionCostModel()
-            ).simulate(df=df, signals=sig, symbol=sym, strategy_name=name)
-
-        result = run(signals, strategy)
-        bench = run(np.ones(len(df), dtype=float), "Buy and hold")
+        lib_run = run_strategy(df, strategy, sym, float(cash), float(rf))
+        st.caption(f":material/rule: {lib_run.strategy.description}")
+        for note in lib_run.notes:
+            st.caption(f":material/info: {note}")
+        result, bench = lib_run.simulation, lib_run.benchmark
         m = calculate_backtest_metrics(result=result, risk_free_rate=float(rf))
         mb = calculate_backtest_metrics(result=bench, risk_free_rate=float(rf))
         diff = (m.total_return - mb.total_return) * 100
@@ -658,6 +673,66 @@ with tab_bt:
                     "Export trades",
                     trades.to_csv(index=False).encode("utf-8"),
                     file_name=f"{sym}_trades.csv",
+                    mime="text/csv",
+                    icon=":material/download:",
+                )
+
+    st.write("")
+    with st.container(border=True):
+        section_title("Compare all strategies", "bt_compare")
+        st.caption(
+            "Every library strategy and the swing pullback on every stock, after PSX costs, "
+            "next to buy and hold. Takes about a minute the first time."
+        )
+        if st.button("Run the comparison", icon=":material/compare_arrows:", key="bt_cmp_run"):
+            st.session_state["compare_all_on"] = True
+        if st.session_state.get("compare_all_on"):
+            cmp_rows = _comparison(float(cash), float(rf))
+            if cmp_rows.empty:
+                st.caption("No stock has enough price history yet.")
+            else:
+                summ = summarize_comparison(cmp_rows)
+                view = pd.DataFrame(
+                    {
+                        "Strategy": summ["strategy"],
+                        "Return": summ["total_return"] * 100,
+                        "Buy and hold": summ["bh_return"] * 100,
+                        "Later return": summ["later_return"] * 100,
+                        "Later B&H": summ["later_bh_return"] * 100,
+                        "Later vs B&H": summ["later_excess"] * 100,
+                        "Beat B&H later": [
+                            f"{int(a)} of {int(b)}"
+                            for a, b in zip(
+                                summ["later_beats_bh"], summ["later_stocks"], strict=True
+                            )
+                        ],
+                        "Win rate": summ["win_rate"] * 100,
+                        "Max drawdown": summ["max_drawdown"] * 100,
+                        "In market": summ["exposure"] * 100,
+                        "Trades": summ["trades"],
+                    }
+                )
+                pct = st.column_config.NumberColumn(format="%+.1f%%")
+                st.dataframe(
+                    view,
+                    hide_index=True,
+                    width="stretch",
+                    column_config={
+                        "Return": pct,
+                        "Buy and hold": pct,
+                        "Later return": pct,
+                        "Later B&H": pct,
+                        "Later vs B&H": pct,
+                        "Max drawdown": pct,
+                        "Win rate": st.column_config.NumberColumn(format="%.0f%%"),
+                        "In market": st.column_config.NumberColumn(format="%.0f%%"),
+                        "Trades": st.column_config.NumberColumn(format="%.1f"),
+                    },
+                )
+                st.download_button(
+                    "Export per-stock results",
+                    cmp_rows.to_csv(index=False).encode("utf-8"),
+                    file_name="strategy_comparison.csv",
                     mime="text/csv",
                     icon=":material/download:",
                 )
