@@ -386,3 +386,44 @@ def smart_money_chart(
     fig.update_yaxes(showticklabels=False, row=3, col=1)
     fig.update_yaxes(showticklabels=False, row=3, col=1, secondary_y=True)
     return fig
+
+
+def futures_chart(
+    frame: pd.DataFrame, sessions: int = 126, mode: Optional[Mode] = None
+) -> go.Figure:
+    """Futures share of volume (bars) and the basis against the ready price (line)."""
+    from plotly.subplots import make_subplots
+
+    p = palette(mode)
+    f = frame.tail(sessions)
+    x = pd.to_datetime(pd.Series(list(f.index)))
+    fig = make_subplots(specs=[[{"secondary_y": True}]])
+    colors = [
+        p.up if r == "Leveraged buying" else p.down if r == "Leveraged selling" else p.accent_soft
+        for r in f["reading"]
+    ]
+    fig.add_trace(
+        go.Bar(
+            x=x,
+            y=f["fut_share"],
+            name="Futures share of volume",
+            marker={"color": colors},
+            hovertemplate="Futures share %{y:.0%}<extra></extra>",
+        ),
+        secondary_y=False,
+    )
+    fig.add_trace(
+        go.Scatter(
+            x=x,
+            y=f["basis"],
+            name="Basis (futures over ready)",
+            line={"color": p.text, "width": 1.5},
+            hovertemplate="Basis %{y:+.2%}<extra></extra>",
+        ),
+        secondary_y=True,
+    )
+    style_figure(fig, height=280, mode=mode)
+    fig.update_layout(legend={"orientation": "h", "y": 1.1, "x": 0}, bargap=0.1)
+    fig.update_yaxes(tickformat=".0%", secondary_y=False)
+    fig.update_yaxes(tickformat="+.1%", secondary_y=True, showgrid=False)
+    return fig

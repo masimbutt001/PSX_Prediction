@@ -13,6 +13,7 @@ from rich.panel import Panel
 from rich.table import Table
 
 from psx_predictor import __version__
+from psx_predictor.cli.flows import flows_app
 from psx_predictor.cli.quant import quant_app
 from psx_predictor.cli.smart_money import smart_money_app
 from psx_predictor.config.loader import load_config
@@ -62,6 +63,7 @@ app.add_typer(health_app, name="health")
 app.add_typer(research_app, name="research")
 app.add_typer(quant_app, name="quant")
 app.add_typer(smart_money_app, name="smartmoney")
+app.add_typer(flows_app, name="flows")
 
 console = Console()
 

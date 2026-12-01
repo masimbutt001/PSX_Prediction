@@ -166,6 +166,13 @@ class DPSAnnouncementsCollector:
                     if "/download/document/" in href or href.endswith(".pdf"):
                         doc_url = f"{self.BASE_URL}{href}" if href.startswith("/") else href
                         break
+                if doc_url is None:
+                    # Scanned filings come as images: <a data-images="288752-1.gif,...">.
+                    tagged = row.find(attrs={"data-images": True})
+                    if isinstance(tagged, Tag):
+                        first = str(tagged.get("data-images", "")).split(",")[0].strip()
+                        if first:
+                            doc_url = f"{self.BASE_URL}/download/image/{first}"
                 announcements.append(
                     RawAnnouncement(
                         symbol=sym,

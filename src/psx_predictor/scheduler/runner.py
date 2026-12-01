@@ -281,6 +281,14 @@ class DailyPipelineRunner:
 
         msg = f"Built technical & combined features for {len(merge_res['symbols'])} stocks"
         try:
+            from psx_predictor.flows.futures import FuturesStore
+
+            fut = FuturesStore(self.paths).update(underlyings=symbols, max_days=40)
+            if fut["stored"]:
+                msg += f"; futures data for {fut['stored']} new session(s)"
+        except Exception as exc:  # optional data; never fail the run
+            logger.warning(f"Could not update futures data: {exc}")
+        try:
             from psx_predictor.quant.smart_money import load_prices, scan
 
             board = scan(load_prices(self.paths, symbols))

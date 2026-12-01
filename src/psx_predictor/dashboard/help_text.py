@@ -267,6 +267,41 @@ HELP: dict[str, HelpTopic] = {
         they fall while the price rises, the rally has less volume behind it.
         """,
     ),
+    "sd_futures": _t(
+        "Futures positioning",
+        """
+        **What it is:** how much of the stock's trading happens in its deliverable futures
+        contract, and what futures buyers pay over the ready price. It is read from the
+        daily market summary file PSX publishes after each session.
+
+        **How to read it:**
+        - **Futures share of volume:** futures volume over futures plus ready volume. A
+          jump to well above its usual level means traders are using leverage.
+        - **Basis:** the most active contract's close over the ready close. Buyers paying
+          up push it above its usual level; heavy futures selling pushes it below.
+        - **Leveraged buying:** futures share at least one and a half times usual, the basis
+          at least one standard deviation above its 20-session norm, on an up day.
+          **Leveraged selling** is the mirror image.
+
+        PSX publishes no open interest, so it cannot show whether positions are being
+        opened or closed. Only stocks with a futures contract have this view.
+        """,
+    ),
+    "sd_insiders": _t(
+        "Insider filings and buy-backs",
+        """
+        **What it is:** the PSX notices a company files when its directors, CEO, executives
+        or substantial shareholders deal in its shares, and its own share buy-back notices.
+
+        **How to read it:** a filing tells you an insider dealt on that date. The form itself
+        is a scanned document, so open it to see who it was, whether they bought or sold and
+        how many shares. Insider buying is one of the clearest signs that people close to
+        the company think the price is too low. A buy-back means the company itself is
+        buying.
+
+        The list only goes back to when the daily run started saving announcements.
+        """,
+    ),
     "sd_signals": _t(
         "Chart signals",
         """
@@ -963,6 +998,18 @@ HELP: dict[str, HelpTopic] = {
           that holds there too.
 
         Neighbouring sessions share most of their future window, so small gaps are noise.
+        """,
+    ),
+    "ql_futures_test": _t(
+        "Futures readings test",
+        """
+        **What it is:** how each stock did over the chosen horizon after each futures
+        reading, compared with its own usual return over that horizon.
+
+        **How to read it:** if leveraged buying is followed by positive numbers and
+        leveraged selling by negative ones, in the later period too, the futures readings
+        carry information. The AUC line checks the basis on its own: 0.5 means a higher
+        basis says nothing about a rise.
         """,
     ),
     "ql_pairs": _t(

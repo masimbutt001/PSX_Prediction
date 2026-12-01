@@ -76,6 +76,39 @@ def smart_money_test() -> dict[str, pd.DataFrame]:
 
 
 @st.cache_data(ttl=CACHE_TTL_SECONDS, show_spinner=False)
+def futures_rows() -> pd.DataFrame:
+    from psx_predictor.flows.futures import FuturesStore
+
+    return FuturesStore(get_paths()).load_rows()
+
+
+@st.cache_data(ttl=CACHE_TTL_SECONDS, show_spinner=False)
+def futures_view(symbol: str) -> pd.DataFrame:
+    """Daily futures share and basis for one stock (empty when it has no futures)."""
+    from psx_predictor.flows.futures import positioning
+
+    rows = futures_rows()
+    return pd.DataFrame() if rows.empty else positioning(rows, symbol)
+
+
+@st.cache_data(ttl=CACHE_TTL_SECONDS, show_spinner=False)
+def futures_test() -> pd.DataFrame:
+    from psx_predictor.flows.futures import signal_test
+
+    frames = {s: futures_view(s) for s in symbols()}
+    return signal_test({s: f for s, f in frames.items() if not f.empty})
+
+
+@st.cache_data(ttl=CACHE_TTL_SECONDS, show_spinner=False)
+def insider_events(symbol: str) -> pd.DataFrame:
+    """Insider filings and buy-back notices for one stock, newest first."""
+    from psx_predictor.flows.insiders import insider_events as events
+    from psx_predictor.flows.insiders import load_announcements
+
+    return events(load_announcements(get_paths()), symbol)
+
+
+@st.cache_data(ttl=CACHE_TTL_SECONDS, show_spinner=False)
 def research_stances() -> dict[str, str]:
     """Latest valid research stance per symbol (empty when no research files)."""
     try:
