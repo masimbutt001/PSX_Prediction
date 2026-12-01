@@ -420,3 +420,120 @@ def results_move_cmd(
     )
     if len(rows) > 1:
         console.print(f"Saved {_report(paths, 'results_moves.csv', pd.DataFrame(rows))}")
+
+
+@quant_app.command("portfolio")
+def portfolio_cmd(
+    cap: Annotated[float, typer.Option(help="Most any one stock may hold (0.15 = 15%)")] = 0.15,
+    lookback: Annotated[int, typer.Option(help="Sessions used to estimate risk")] = 252,
+    rebalance: Annotated[int, typer.Option(help="Sessions between rebalances")] = 21,
+    oos_from: Annotated[
+        Optional[datetime.datetime],
+        typer.Option("--oos-from", formats=["%Y-%m-%d"], help="Start of the later period"),
+    ] = None,
+) -> None:
+    """KMI-30 portfolio builder: today's weights per scheme and a rebalancing backtest."""
+    from psx_predictor.quant.data import load_closes
+    from psx_predictor.quant.portfolio import (
+        METHODS,
+        compare_portfolios,
+        correlation_network,
+        current_weights,
+    )
+
+    _, paths, symbols = _setup(None, True)
+    closes = load_closes(paths, symbols)
+    if len(closes) < 3:
+        console.print("[bold red]Need processed prices for at least three stocks.[/bold red]")
+        raise typer.Exit(code=1)
+    try:
+        weights, stats = current_weights(closes, lookback=lookback, cap=cap)
+    except ValueError as e:
+        console.print(f"[bold red]{e}[/bold red]")
+        raise typer.Exit(code=1) from e
+    methods = list(METHODS)
+    t = _table(
+        f"Today's weights (risk from the last {lookback} sessions, cap {cap:.0%})",
+        ["Stock", *[METHODS[m] for m in methods]],
+    )
+    order = weights["min_variance"].sort_values(ascending=False).index
+    for sym in order:
+        t.add_row(sym, *[f"{weights.loc[sym, m]:.1%}" for m in methods])
+    console.print(t)
+    t2 = _table(
+        "Portfolio risk today",
+        [
+            "Scheme",
+            "Volatility",
+            "Diversification",
+            "Effective stocks",
+            "Largest weight",
+            "Largest risk share",
+        ],
+    )
+    for _, r in stats.iterrows():
+        t2.add_row(
+            r["name"],
+            _pct(r["volatility"]),
+            _num(r["diversification"]),
+            _num(r["effective_stocks"], ".1f"),
+            _pct(r["largest_weight"]),
+            _pct(r["largest_risk_share"]),
+        )
+    console.print(t2)
+    try:
+        net = correlation_network(closes, lookback=lookback)
+        hubs = net["nodes"].sort_values(["degree", "avg_corr"], ascending=False).head(5)
+        groups = net["nodes"].groupby("cluster").apply(lambda g: ", ".join(sorted(g.index)))
+        console.print(
+            f"Average correlation between stocks: {net['avg_corr']:.2f}. Most connected: "
+            + ", ".join(f"{s} ({int(r['degree'])} links)" for s, r in hubs.iterrows())
+        )
+        for k, members in groups.items():
+            console.print(f"  Group {k}: {members}")
+    except ValueError:
+        pass
+    split = oos_from.date() if oos_from else None
+    with console.status("Backtesting every scheme..."):
+        try:
+            table, _ = compare_portfolios(
+                closes, lookback=lookback, rebalance=rebalance, cap=cap, split_date=split
+            )
+        except ValueError as e:
+            console.print(f"[yellow]Backtest skipped: {e}[/yellow]")
+            table = pd.DataFrame()
+    if not table.empty:
+        t3 = _table(
+            f"Rebalanced every {rebalance} sessions, after PSX costs",
+            [
+                "Scheme",
+                "Return",
+                "A year",
+                "Volatility",
+                "Return / risk",
+                "Max DD",
+                "Turnover",
+                "Later",
+                "Later equal wt",
+            ],
+        )
+        for _, r in table.iterrows():
+            t3.add_row(
+                r["name"],
+                _pct(r["total_return"], True),
+                _pct(r["cagr"], True),
+                _pct(r["volatility"]),
+                _num(r["return_to_risk"]),
+                _pct(r["max_drawdown"], True),
+                _pct(r["avg_turnover"]),
+                _pct(r.get("later_return"), True),
+                _pct(r.get("later_bh_return"), True),
+            )
+        console.print(t3)
+        start = table["split_date"].iloc[0]
+        console.print(
+            f"Later period starts {start}. Weights at each rebalance use only earlier prices."
+        )
+        console.print(f"Saved {_report(paths, 'portfolio_backtest.csv', table)}")
+    out = weights.reset_index().rename(columns={"index": "symbol"})
+    console.print(f"Saved {_report(paths, 'portfolio_weights.csv', out)}")

@@ -7,12 +7,16 @@ import streamlit as st
 from psx_predictor.dashboard import state
 from psx_predictor.dashboard.components.help import inline_help, section_title
 from psx_predictor.dashboard.components.quant_figures import (
+    correlation_heatmap,
     lead_lag_chart,
     lines_chart,
+    network_chart,
     spread_chart,
+    weights_chart,
 )
 from psx_predictor.dashboard.components.ui import disclaimer, page_header
 from psx_predictor.quant.data import EXPLORATION_SECTOR
+from psx_predictor.quant.portfolio import METHODS
 
 page_header(
     "Quant lab",
@@ -28,9 +32,108 @@ def _pct(v: object) -> str:
     return "—" if v is None or pd.isna(v) else f"{float(v):+.1%}"  # type: ignore[arg-type]
 
 
-tab_pairs, tab_oil = st.tabs(
-    [":material/compare_arrows: Pairs scanner", ":material/oil_barrel: Oil Money"]
+tab_port, tab_pairs, tab_oil = st.tabs(
+    [
+        ":material/pie_chart: Portfolio builder",
+        ":material/compare_arrows: Pairs scanner",
+        ":material/oil_barrel: Oil Money",
+    ]
 )
+
+with tab_port:
+    inline_help(
+        "Long-only ways to split money across the KMI-30 by risk, and how each did when "
+        "rebalanced monthly.",
+        "ql_portfolio",
+    )
+    o1, o2 = st.columns(2)
+    cap = o1.select_slider(
+        "Most in any one stock",
+        options=[0.05, 0.10, 0.15, 0.20, 0.30],
+        value=0.15,
+        format_func=lambda v: f"{v:.0%}",
+    )
+    rebalance = o2.select_slider(
+        "Rebalance every",
+        options=[5, 21, 63],
+        value=21,
+        format_func=lambda v: {5: "week", 21: "month", 63: "quarter"}[v],
+    )
+    with st.spinner("Building portfolios..."):
+        pv = state.portfolio_view(cap=cap, rebalance=rebalance)
+    if pv.get("error") and "weights" not in pv:
+        st.info(f"Not enough price history yet: {pv['error']}")
+    else:
+        stats = pv["stats"].set_index("method")
+        section_title("Today's weights", "ql_weights", level=5)
+        shown = st.multiselect(
+            "Schemes",
+            list(METHODS),
+            default=["equal", "min_variance", "risk_parity"],
+            format_func=lambda m: METHODS[m],
+        ) or ["min_variance"]
+        st.plotly_chart(
+            weights_chart(pv["weights"], shown, METHODS), width="stretch", config=CHART_CFG
+        )
+        st.dataframe(
+            pd.DataFrame(
+                {
+                    "Scheme": stats["name"],
+                    "Volatility a year": stats["volatility"].map("{:.1%}".format),
+                    "Diversification": stats["diversification"].round(2),
+                    "Effective stocks": stats["effective_stocks"].round(1),
+                    "Largest weight": stats["largest_weight"].map("{:.1%}".format),
+                    "Largest risk share": stats["largest_risk_share"].map("{:.1%}".format),
+                }
+            ),
+            hide_index=True,
+            width="stretch",
+        )
+        table = pv.get("table")
+        if table is not None and not table.empty:
+            section_title("How each scheme did, rebalanced", "ql_port_backtest", level=5)
+            eq = pv["equity"].rename(columns=METHODS)
+            st.plotly_chart(lines_chart(eq, height=300), width="stretch", config=CHART_CFG)
+            st.dataframe(
+                pd.DataFrame(
+                    {
+                        "Scheme": table["name"],
+                        "Return": table["total_return"].map(_pct),
+                        "A year": table["cagr"].map(_pct),
+                        "Volatility": table["volatility"].map("{:.1%}".format),
+                        "Return / risk": table["return_to_risk"].round(2),
+                        "Max drawdown": table["max_drawdown"].map(_pct),
+                        "Later 30%": table["later_return"].map(_pct),
+                        "Later, equal weight": table["later_bh_return"].map(_pct),
+                    }
+                ),
+                hide_index=True,
+                width="stretch",
+            )
+            st.caption(
+                f"From {table['split_date'].iloc[0]} is the later 30%. At each rebalance the "
+                "weights use only the year before; PSX costs are paid on every trade."
+            )
+        net = pv.get("network")
+        if net:
+            section_title("Which stocks move together", "ql_network", level=5)
+            n1, n2 = st.columns([1.1, 1])
+            size = pv["weights"]["min_variance"] if "min_variance" in pv["weights"] else None
+            n1.plotly_chart(
+                network_chart(net["nodes"], net["edges"], size_by=size),
+                width="stretch",
+                config=CHART_CFG,
+            )
+            order = list(net["nodes"].sort_values(["cluster", "avg_corr"]).index)
+            n2.plotly_chart(
+                correlation_heatmap(net["corr"], order), width="stretch", config=CHART_CFG
+            )
+            groups = net["nodes"].groupby("cluster")
+            st.caption(
+                f"Average correlation {net['avg_corr']:.2f}. Groups: "
+                + "; ".join(f"{', '.join(sorted(g.index))}" for _, g in groups)
+                + ". Dot size is the minimum-variance weight."
+            )
 
 with tab_pairs:
     inline_help(

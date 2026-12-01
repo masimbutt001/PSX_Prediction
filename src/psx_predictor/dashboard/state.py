@@ -150,6 +150,28 @@ def oil_study(syms: tuple[str, ...]) -> dict[str, Any]:
     return study
 
 
+@st.cache_data(ttl=CACHE_TTL_SECONDS, show_spinner=False)
+def portfolio_view(cap: float = 0.15, lookback: int = 252, rebalance: int = 21) -> dict[str, Any]:
+    """Today's weights per scheme, the correlation network and the rebalancing backtest."""
+    from psx_predictor.quant.portfolio import (
+        compare_portfolios,
+        correlation_network,
+        current_weights,
+    )
+
+    closes = universe_closes()
+    out: dict[str, Any] = {}
+    try:
+        out["weights"], out["stats"] = current_weights(closes, lookback=lookback, cap=cap)
+        out["network"] = correlation_network(closes, lookback=lookback)
+        table, runs = compare_portfolios(closes, lookback=lookback, rebalance=rebalance, cap=cap)
+        out["table"] = table
+        out["equity"] = pd.DataFrame({r.method: r.equity for r in runs.values()})
+    except ValueError as e:
+        out["error"] = str(e)
+    return out
+
+
 def refresh() -> None:
     """Drop cached data so the next render reads files from disk again."""
     st.cache_data.clear()

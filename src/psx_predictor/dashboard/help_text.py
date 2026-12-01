@@ -987,6 +987,65 @@ HELP: dict[str, HelpTopic] = {
         there are few trades: treat the results as a first look.
         """,
     ),
+    "ql_portfolio": _t(
+        "Portfolio builder",
+        """
+        **What it is:** different rules for splitting money across the KMI-30 stocks,
+        all long only, with a cap on any one stock.
+
+        - **Equal weight:** the same amount in every stock.
+        - **Inverse volatility:** more in calm stocks, less in jumpy ones.
+        - **Minimum variance:** the mix with the smallest expected swings, using how the
+          stocks move together. It tends to load up on a few calm stocks.
+        - **Risk parity:** each stock adds the same share of the total risk.
+        - **Maximum diversification:** the mix where stocks cancel out each other's swings
+          the most.
+
+        **How risk is measured:** from the last year of daily moves, with a statistical
+        clean-up (shrinkage) so a year of data does not give extreme weights.
+        """,
+    ),
+    "ql_weights": _t(
+        "Today's weights",
+        """
+        **What it is:** what each scheme would hold today, from the last year of prices.
+
+        - **Volatility a year:** how much the whole portfolio is expected to swing.
+        - **Diversification:** average stock volatility divided by portfolio volatility.
+          Higher means the stocks offset each other more.
+        - **Effective stocks:** how many stocks the portfolio really behaves like. Thirty
+          equal stocks give 30; a few big weights give far fewer.
+        - **Largest risk share:** the biggest single stock's share of the total risk.
+
+        These are not buy recommendations. They show how the risk would be spread.
+        """,
+    ),
+    "ql_port_backtest": _t(
+        "Rebalanced backtest",
+        """
+        **What it is:** each scheme replayed through history. At every rebalance the
+        weights are worked out again from the year before only, the portfolio drifts with
+        prices in between, and PSX costs are paid on what is bought and sold.
+
+        **How to read it:** the fair comparison is with equal weight over the same sessions,
+        especially in the later 30%. Minimum variance and risk parity usually aim for
+        smaller drawdowns rather than higher returns, so check the volatility and the
+        worst fall as well as the return.
+        """,
+    ),
+    "ql_network": _t(
+        "Which stocks move together",
+        """
+        **What it is:** the tree on the left joins every stock to the one it moves most
+        like, using the fewest links. Stocks in the middle with many links move with the
+        market; stocks at the edges move more on their own. Colours are groups of stocks
+        that move together. The heat map shows every pair: blue moves together, red moves
+        apart.
+
+        **Why it matters:** holding several stocks from the same group adds less
+        diversification than it looks. A portfolio spread across groups is safer.
+        """,
+    ),
 }
 
 
