@@ -94,6 +94,16 @@ def test_unmatched_split_falls_back_to_recorded_date_with_a_note() -> None:
     assert out.attrs["action_notes"]
 
 
+def test_nearby_stored_ratio_is_replaced_by_the_recorded_one() -> None:
+    df = _prices([3537.0] * 20 + [416.0] * 20)
+    df.loc[20, "split_ratio"] = 8.504  # stored by an earlier gap inference
+    out, events = apply_corporate_actions(df, known=_known([("2024-01-29", "split", 9.0, "")]))
+    assert out.loc[20, "split_ratio"] == pytest.approx(9.0)
+    assert ((out["split_ratio"] - 1.0).abs() > 1e-4).sum() == 1
+    assert events == [(df["trade_date"].iloc[20], 9.0)]
+    assert not out.attrs["action_notes"]
+
+
 def test_current_basis_dividend_is_scaled_back_by_later_splits() -> None:
     # 2:1 split on session 30; a Rs 5 dividend on session 10 shows on Yahoo as 2.5.
     close = [200.0] * 30 + [100.0] * 10
