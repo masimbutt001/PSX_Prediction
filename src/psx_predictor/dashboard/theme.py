@@ -161,7 +161,10 @@ def inject_css() -> None:
     st.html(
         f"""
 <style>
-.block-container {{ padding-top: 4.5rem; padding-bottom: 3rem; max-width: 1400px; }}
+/* Content stretches to the window width with 10% padding on each side. */
+.block-container {{ padding-top: 4.5rem; padding-bottom: 3rem; max-width: none;
+  padding-left: 10%; padding-right: 10%; }}
+@media (max-width: 640px) {{ .block-container {{ padding-left: 1rem; padding-right: 1rem; }} }}
 h1, h2, h3 {{ letter-spacing: -0.01em; }}
 [data-testid="stMetricValue"] {{ font-family: {MONO_FAMILY}; }}
 .psx-card {{ background: {p.surface}; border: 1px solid {p.border}; border-radius: 14px;
