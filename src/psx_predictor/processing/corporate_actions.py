@@ -153,6 +153,20 @@ def apply_known_splits(
         # Already recorded (by an earlier run or by gap inference) somewhere near: done.
         if any(abs(out["split_ratio"].iat[j] / ratio - 1.0) < 0.02 for j in window):
             continue
+        # A ratio near this one stored earlier (e.g. 8.5 measured from a gap whose
+        # session also moved, for a 9:1 split): the same action, so use the record's
+        # clean ratio on that session.
+        near = [
+            j
+            for j in window
+            if abs(out["split_ratio"].iat[j] - 1.0) > 1e-4
+            and abs(np.log(out["split_ratio"].iat[j] / ratio)) <= 0.15
+        ]
+        if near:
+            idx = near[0]
+            out.iat[idx, out.columns.get_loc("split_ratio")] = ratio
+            events.append((out["trade_date"].iat[idx], ratio))
+            continue
         errs = {
             j: abs(np.log(gap.iat[j] / ratio))
             for j in window
