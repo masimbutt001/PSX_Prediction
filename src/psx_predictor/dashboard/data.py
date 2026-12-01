@@ -598,3 +598,11 @@ def signal_summary(ind: pd.DataFrame) -> list[dict[str, str]]:
         }
     )
     return rows
+
+
+def indicator_tally(ind: pd.DataFrame) -> tuple[int, int]:
+    """How many of the Chart signals read Bullish and Bearish on the latest session."""
+    rows = signal_summary(ind)
+    up = sum(1 for r in rows if r["Reading"] == "Bullish")
+    down = sum(1 for r in rows if r["Reading"] == "Bearish")
+    return up, down

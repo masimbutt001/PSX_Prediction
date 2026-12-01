@@ -131,6 +131,18 @@ with left:
         if sector_filter:
             view = view[view["sector"].isin(sector_filter)]
 
+        sm_board = state.smart_money_board()
+        sm = (
+            sm_board.set_index("symbol")
+            if not sm_board.empty
+            else pd.DataFrame(columns=["score", "label"])
+        )
+        tallies = {sym: data.indicator_tally(state.chart_indicators(sym)) for sym in view["symbol"]}
+
+        def _tally(sym: str) -> str:
+            up, down = tallies.get(sym, (0, 0))
+            return "—" if up == down == 0 else f"{up} up · {down} down"
+
         table = pd.DataFrame(
             {
                 "Stock": view["symbol"],
@@ -141,6 +153,9 @@ with left:
                 "30 sessions": view["trend"],
                 "Signal": view["signal"].fillna("—"),
                 "Chance of UP": view["up_prob"] * 100,
+                "Smart money": view["symbol"].map(sm["score"]),
+                "Money reading": view["symbol"].map(sm["label"]).fillna("—"),
+                "Indicators": view["symbol"].map(_tally),
                 "Research": view["research"].fillna("—"),
             }
         ).reset_index(drop=True)
@@ -158,8 +173,17 @@ with left:
                 "SELL": f"color: {p.down}; font-weight: 700",
             }.get(str(v), f"color: {p.muted}")
 
-        styled = table.style.map(_move_color, subset=["1D %", "5D %"]).map(
-            _sig_color, subset=["Signal"]
+        styled = (
+            table.style.map(_move_color, subset=["1D %", "5D %"])
+            .map(_sig_color, subset=["Signal"])
+            .map(
+                lambda v: (
+                    ""
+                    if v is None or pd.isna(v) or abs(v) < 15
+                    else f"color: {p.up if v > 0 else p.down}; font-weight: 600"
+                ),
+                subset=["Smart money"],
+            )
         )
         event = st.dataframe(
             styled,
@@ -179,6 +203,16 @@ with left:
                 "30 sessions": st.column_config.LineChartColumn(width="small"),
                 "Chance of UP": st.column_config.ProgressColumn(
                     min_value=0.0, max_value=100.0, format="%.0f%%", width="small"
+                ),
+                "Smart money": st.column_config.NumberColumn(
+                    format="%+.0f",
+                    width="small",
+                    help="Accumulation (+) or distribution (-) score, -100 to +100",
+                ),
+                "Money reading": st.column_config.TextColumn(width="medium"),
+                "Indicators": st.column_config.TextColumn(
+                    width="small",
+                    help="How many Chart signals read bullish and bearish today",
                 ),
             },
         )
@@ -251,7 +285,7 @@ with right:
                 return "".join(
                     f'<div class="psx-row"><b style="min-width:64px">{text(r["symbol"])}</b>'
                     f'<span class="psx-note psx-{"up" if r["score"] > 0 else "down"}">'
-                    f'{float(r["score"]):+.0f}</span>'
+                    f"{float(r['score']):+.0f}</span>"
                     f'<span class="psx-muted" style="font-size:12px">{text(r["label"])}</span>'
                     "</div>"
                     for _, r in frame.iterrows()
