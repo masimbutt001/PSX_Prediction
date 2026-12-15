@@ -825,6 +825,58 @@ HELP: dict[str, HelpTopic] = {
         - **Raw JSON:** the file exactly as stored, plus any warnings.
         """,
     ),
+    # ---------------------------------------------------------------- requests
+    "rq_new": _t(
+        "New request",
+        """
+        **What it is:** a form to ask for new work on one or more stocks.
+
+        - **Deep research** is a full research report: news, results, dividends, valuation,
+          catalysts, risks and scores. It is saved as a research file that the predictions
+          also use.
+        - **Research video** turns the newest research for the stock into a narrated,
+          animated video of a few minutes. It needs research first, so the form offers to
+          request that too.
+
+        Add a note if you want the work to focus on something. Each stock can only have one
+        open request of each type.
+        """,
+    ),
+    "rq_how": _t(
+        "How a request gets done",
+        """
+        **What happens next:** the request is saved on this computer with a ready prompt.
+
+        - Ask Claude in the project chat to do your research requests. Claude reads the queue
+          on your laptop, runs the prompt and saves the files.
+        - Or copy the prompt into Antigravity yourself.
+
+        You do not need to close a request by hand: it is marked **Done** as soon as the
+        research file or the video is saved.
+        """,
+    ),
+    "rq_queue": _t(
+        "Requests",
+        """
+        **What it is:** every request you have made, newest first.
+
+        **Status:** **Waiting** means nobody has started it. **In progress** means the work
+        has started. **Done** means the files are saved, and **Files** lists them. Open the
+        Research page to read the research or watch the video. **Cancelled** requests are
+        kept for the record.
+        """,
+    ),
+    "rq_detail": _t(
+        "One request",
+        """
+        **What it is:** the request you picked, with buttons to change its status and the
+        exact prompt that does the work.
+
+        Use **Mark in progress** when you start it yourself, **Mark done** if the work is done
+        but the files were saved under a different name, and **Cancel request** if you no
+        longer want it. Copy or download the prompt to run it yourself.
+        """,
+    ),
     # ---------------------------------------------------------------- pipeline
     "pl_last_run": _t(
         "Last run",
