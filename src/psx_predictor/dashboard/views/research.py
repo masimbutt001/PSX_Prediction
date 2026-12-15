@@ -39,8 +39,11 @@ video_keys = {v.key for v in all_videos}
 
 if not all_files:
     st.info(
-        f"No research files yet in `{store.research_dir}`. Run the research prompt in "
-        "Antigravity, then refresh this page."
+        f"No research files yet in `{store.research_dir}`. Ask for research on the "
+        "Requests page."
+    )
+    st.page_link(
+        "views/requests.py", label="Request research", icon=":material/assignment_add:"
     )
     st.stop()
 
@@ -145,9 +148,9 @@ if video is not None:
     except Exception as exc:  # a broken or locked file should not break the page
         st.warning(f"Could not play {video.video_path.name}: {exc}")
 else:
-    st.caption(
-        "No video for this research yet. Run docs/research/antigravity_video_prompt.md in "
-        "Antigravity to make one."
+    st.caption("No video for this research yet. Ask for one on the Requests page.")
+    st.page_link(
+        "views/requests.py", label="Request a video", icon=":material/assignment_add:"
     )
 
 if rec.rationale:

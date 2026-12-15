@@ -36,6 +36,9 @@ def build_pages() -> list["st.Page"]:
         ),
         st.Page(str(PAGES_DIR / "quant.py"), title="Quant lab", icon=":material/science:"),
         st.Page(str(PAGES_DIR / "research.py"), title="Research", icon=":material/menu_book:"),
+        st.Page(
+            str(PAGES_DIR / "requests.py"), title="Requests", icon=":material/assignment_add:"
+        ),
         st.Page(str(PAGES_DIR / "pipeline.py"), title="Pipeline", icon=":material/sync:"),
     ]
 

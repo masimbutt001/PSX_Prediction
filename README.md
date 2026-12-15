@@ -347,6 +347,7 @@ src/psx_predictor/dashboard/
 │                          the Oil Money study (Brent, USD/PKR and the E&P stocks), and
 │                          the portfolio builder (weights, rebalanced backtest, network)
 ├── views/research.py   -> Stock research files, score history, catalysts, risks, sources
+├── views/requests.py   -> Request deep research or a research video, with the request queue
 └── views/pipeline.py   -> Daily run steps and errors, run history, price freshness per stock
 ```
 
@@ -369,6 +370,20 @@ uv run psx research show --symbol OGDC   # latest research summary
 Animated, narrated videos (broker research note style, natural voice) can be made from each report with
 [`docs/research/antigravity_video_prompt.md`](docs/research/antigravity_video_prompt.md). They are
 saved to `data/research/videos/` (also gitignored), with an `index.json` listing every video.
+
+### Requesting research or a video
+
+The dashboard's **Requests** page queues a deep research or research video request for one or more
+stocks. Each request is saved to `data/research/requests/<id>.json` with the filled-in prompt next
+to it (`<id>.prompt.md`), ready to run in Antigravity or to hand to Claude. A request closes on its
+own once the research file (or a video newer than the request) appears.
+
+```bash
+uv run psx research requests                   # open requests (--all for done and cancelled)
+uv run psx research request video OGDC,PPL     # queue from the command line (--note, --language)
+uv run psx research request-prompt <id>        # print the ready-to-run prompt
+uv run psx research request-status <id> done   # pending | in_progress | done | cancelled
+```
 
 How research reaches predictions:
 - `psx features merge` and `psx predict` add `research_*` features (sentiment, outlook, stance,

@@ -23,6 +23,7 @@ from psx_predictor.storage.paths import ensure_directories, get_storage_paths
 from psx_predictor.storage.schemas import PriceDatasetValidator
 
 if TYPE_CHECKING:
+    from psx_predictor.research.requests import RequestQueue
     from psx_predictor.research.store import ResearchStore
 
 app = typer.Typer(
@@ -2857,6 +2858,102 @@ def research_show(
         lines.append("")
         lines.extend(f"- {t}" for t in report.key_takeaways)
     console.print(Panel("\n".join(lines), title="Latest research", box=box.ROUNDED))
+
+
+
+def _request_queue() -> "RequestQueue":
+    from psx_predictor.research.requests import RequestQueue
+
+    return RequestQueue(_research_store().research_dir)
+
+
+@research_app.command("requests")
+def research_requests(
+    show_all: Annotated[
+        bool, typer.Option("--all", "-a", help="Also show done and cancelled requests")
+    ] = False,
+) -> None:
+    """List research and video requests queued from the dashboard (open ones by default)."""
+    queue = _request_queue()
+    reqs = [r for r in queue.list() if show_all or r.is_open]
+    if not reqs:
+        console.print("[dim yellow]No open research or video requests.[/dim yellow]")
+        return
+    table = Table(title=f"Requests ({queue.dir})", box=box.ROUNDED)
+    for col in ("Id", "Type", "Stocks", "Requested", "Status", "Note"):
+        table.add_column(col)
+    for r in reqs:
+        table.add_row(
+            r.id,
+            r.label,
+            ", ".join(r.symbols),
+            r.created.strftime("%Y-%m-%d %H:%M"),
+            r.status,
+            (r.note[:60] + "...") if len(r.note) > 60 else r.note,
+        )
+    console.print(table)
+    console.print(
+        "Show a prompt with [bold]psx research request-prompt <id>[/bold]; "
+        "requests close on their own when the files appear."
+    )
+
+
+@research_app.command("request")
+def research_request_add(
+    kind: Annotated[str, typer.Argument(help="research or video")],
+    symbols: Annotated[str, typer.Argument(help="Comma separated symbols, e.g. OGDC,PPL")],
+    note: Annotated[str, typer.Option("--note", "-n", help="Extra instructions")] = "",
+    language: Annotated[
+        str, typer.Option("--language", help="Video narration: English or Urdu")
+    ] = "English",
+    force: Annotated[
+        bool, typer.Option("--force", help="Video: rebuild even if one exists")
+    ] = False,
+) -> None:
+    """Queue a deep research or research video request (same as the dashboard page)."""
+    from psx_predictor.research.requests import RequestError
+
+    try:
+        req = _request_queue().add(
+            kind, symbols, note, {"language": language, "force": force}
+        )
+    except RequestError as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(code=1) from exc
+    console.print(f"[green]Queued[/green] {req.label} for {', '.join(req.symbols)}: {req.id}")
+
+
+@research_app.command("request-prompt")
+def research_request_prompt(
+    request_id: Annotated[str, typer.Argument(help="Request id from `psx research requests`")],
+) -> None:
+    """Print the ready-to-run prompt for a request."""
+    from psx_predictor.research.requests import RequestError
+
+    queue = _request_queue()
+    try:
+        text = queue.prompt(request_id)
+    except RequestError as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(code=1) from exc
+    console.print(f"[dim]{queue.prompt_path(request_id)}[/dim]")
+    print(text)
+
+
+@research_app.command("request-status")
+def research_request_status(
+    request_id: Annotated[str, typer.Argument(help="Request id")],
+    status: Annotated[str, typer.Argument(help="pending, in_progress, done or cancelled")],
+) -> None:
+    """Change a request's status (it is set to done automatically when files appear)."""
+    from psx_predictor.research.requests import RequestError
+
+    try:
+        req = _request_queue().set_status(request_id, status)
+    except RequestError as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(code=1) from exc
+    console.print(f"{req.id}: {req.status}")
 
 
 if __name__ == "__main__":
