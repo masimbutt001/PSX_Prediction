@@ -27,6 +27,15 @@ MARKET_INDICATORS = (
 # so a missing index day must not fail the whole daily run.
 OPTIONAL_MARKET_INDICATORS = (MacroIndicatorType.KSE_100,)
 
+# Series read whole from config/macro_rates.yaml on every update. The file is the full truth
+# for them, so a saved row that is no longer in the file was corrected and must not stay.
+TABLE_INDICATORS = (
+    MacroIndicatorType.SBP_POLICY_RATE,
+    MacroIndicatorType.KIBOR_6M,
+    MacroIndicatorType.CPI_YOY,
+    MacroIndicatorType.CPI_MOM,
+)
+
 
 @dataclass
 class MacroUpdateSummary:
@@ -97,10 +106,13 @@ class MacroStorage:
         new_df = pd.DataFrame([p.to_dict() for p in points])
         if self.raw_file.exists():
             existing = read_parquet(self.raw_file)
+            fresh = set(new_df["indicator"]) if not new_df.empty else set()
+            replaced = [i.value for i in TABLE_INDICATORS if i.value in fresh]
+            existing = existing[~existing["indicator"].isin(replaced)]
             # USD/PKR quotes are filtered (see clean_fx_levels): a fresh fetch is the full
             # truth for its date range, so saved quotes it rejected must not come back.
             fx = MacroIndicatorType.USD_PKR.value
-            if not new_df.empty and fx in set(new_df["indicator"]):
+            if fx in fresh:
                 new_fx_dates = new_df.loc[new_df["indicator"] == fx, "observation_date"]
                 stale = (
                     (existing["indicator"] == fx)
@@ -279,8 +291,6 @@ class MacroStorage:
         # 5. Persist daily features table atomically
         if not dry_run and not daily_features.empty:
             write_parquet_atomic(daily_features, self.processed_file)
-            logger.info(
-                f"Persisted {len(daily_features)} macro records to {self.processed_file}"
-            )
+            logger.info(f"Persisted {len(daily_features)} macro records to {self.processed_file}")
 
         return summary

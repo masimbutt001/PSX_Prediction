@@ -916,6 +916,19 @@ HELP: dict[str, HelpTopic] = {
         macro step failed or the sources had no new data.
         """,
     ),
+    "pl_reference": _t(
+        "Numbers to update by hand",
+        """
+        **What it is:** a reminder about three small tables that are typed in by hand: the
+        State Bank policy rate, monthly inflation, and the PSX holiday list.
+
+        **When it shows:** after a State Bank meeting that nobody has checked, when last
+        month's inflation is missing, or when this year's holiday list is not entered. When
+        everything is current, this box is hidden.
+
+        **What to do:** update the file named in the message, or ask Claude to do it.
+        """,
+    ),
     "pl_predictions": _t(
         "Predictions logged",
         """

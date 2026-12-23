@@ -1,8 +1,15 @@
 """Pakistan Stock Exchange (PSX) market session calendar and schedule rules."""
 
 import datetime
+from dataclasses import dataclass, field
+from functools import lru_cache
+from pathlib import Path
 from typing import Any, Optional
 from zoneinfo import ZoneInfo
+
+import yaml
+
+from psx_predictor.config.loader import find_default_config_dir
 
 # PSX official market operating timezone
 PKT_TZ = ZoneInfo("Asia/Karachi")
@@ -18,62 +25,88 @@ FRIDAY_BREAK_CLOSE = datetime.time(14, 30)
 FRIDAY_S2_OPEN = datetime.time(14, 30)
 FRIDAY_S2_CLOSE = datetime.time(16, 30)
 
-# Standard Fixed Annual National / PSX Holidays
-FIXED_HOLIDAYS: set[tuple[int, int]] = {
-    (2, 5),  # Kashmir Solidarity Day (Feb 5)
-    (3, 23),  # Pakistan Day (Mar 23)
-    (5, 1),  # Labour Day (May 1)
-    (8, 14),  # Independence Day (Aug 14)
-    (11, 9),  # Iqbal Day (Nov 9)
-    (12, 25),  # Quaid-e-Azam Day / Christmas (Dec 25)
-}
+HOLIDAYS_FILENAME = "market_holidays.yaml"
 
-# Known Lunar / Declared Exchange Holidays by Year (YYYY-MM-DD)
-DECLARED_HOLIDAYS: set[datetime.date] = {
-    # 2024
-    datetime.date(2024, 4, 10),
-    datetime.date(2024, 4, 11),
-    datetime.date(2024, 4, 12),  # Eid-ul-Fitr
-    datetime.date(2024, 6, 17),
-    datetime.date(2024, 6, 18),
-    datetime.date(2024, 6, 19),  # Eid-ul-Azha
-    datetime.date(2024, 7, 16),
-    datetime.date(2024, 7, 17),  # Ashura
-    datetime.date(2024, 9, 16),  # Eid Milad-un-Nabi
-    # 2025
-    datetime.date(2025, 3, 31),
-    datetime.date(2025, 4, 1),
-    datetime.date(2025, 4, 2),  # Eid-ul-Fitr
-    datetime.date(2025, 6, 6),
-    datetime.date(2025, 6, 7),
-    datetime.date(2025, 6, 8),  # Eid-ul-Azha
-    datetime.date(2025, 7, 5),
-    datetime.date(2025, 7, 6),  # Ashura
-    datetime.date(2025, 9, 5),  # Eid Milad-un-Nabi
-    # 2026
-    datetime.date(2026, 3, 20),
-    datetime.date(2026, 3, 21),
-    datetime.date(2026, 3, 22),  # Eid-ul-Fitr
-    datetime.date(2026, 5, 27),
-    datetime.date(2026, 5, 28),
-    datetime.date(2026, 5, 29),  # Eid-ul-Azha
-    datetime.date(2026, 6, 25),
-    datetime.date(2026, 6, 26),  # Ashura
-    datetime.date(2026, 8, 25),  # Eid Milad-un-Nabi
-}
+# PSX publishes the year's holiday list around this day (2026's came on 20 January).
+HOLIDAY_LIST_DUE = (1, 25)
+
+
+@dataclass(frozen=True)
+class HolidayTable:
+    """PSX closed days read from ``config/market_holidays.yaml``."""
+
+    fixed: dict[tuple[int, int], str] = field(default_factory=dict)  # (month, day) -> name
+    declared: dict[datetime.date, str] = field(default_factory=dict)  # date -> name
+
+    def years_with_list(self) -> set[int]:
+        """Years for which the moon-based holidays have been entered."""
+        return {d.year for d in self.declared}
+
+
+@lru_cache(maxsize=8)
+def _read_holidays(path: str, mtime_ns: int) -> HolidayTable:
+    with open(path, encoding="utf-8") as f:
+        raw: dict[str, Any] = yaml.safe_load(f) or {}
+    fixed: dict[tuple[int, int], str] = {}
+    for row in raw.get("fixed") or []:
+        month, day = str(row["day"]).split("-")
+        fixed[(int(month), int(day))] = str(row.get("name", "Holiday"))
+    declared: dict[datetime.date, str] = {}
+    for rows in (raw.get("declared") or {}).values():
+        for row in rows or []:
+            day_iso = datetime.date.fromisoformat(str(row["date"]))
+            declared[day_iso] = str(row.get("name", "Holiday"))
+    return HolidayTable(fixed=fixed, declared=declared)
+
+
+def load_holidays(holidays_file: Optional[Path] = None) -> HolidayTable:
+    """Read the PSX holiday table. The file is read again only when it changes.
+
+    Raises:
+        FileNotFoundError: If the file is missing. Running without it would treat every
+            holiday as a trading day.
+    """
+    path = holidays_file or (find_default_config_dir() / HOLIDAYS_FILENAME)
+    if not path.exists():
+        raise FileNotFoundError(
+            f"PSX holiday file not found: {path}. "
+            f"Restore it from the repository's config/{HOLIDAYS_FILENAME}."
+        )
+    return _read_holidays(str(path), path.stat().st_mtime_ns)
+
+
+def holiday_list_warning(
+    today: datetime.date, table: Optional[HolidayTable] = None
+) -> Optional[str]:
+    """A warning when this year's Eid, Ashura and Eid Milad dates have not been entered."""
+    holidays = table or load_holidays()
+    if today.year in holidays.years_with_list():
+        return None
+    if (today.month, today.day) < HOLIDAY_LIST_DUE:
+        return None
+    return (
+        f"The PSX holiday list for {today.year} is not entered yet. Add the Eid, Ashura and "
+        f"Eid Milad-un-Nabi dates to config/{HOLIDAYS_FILENAME}."
+    )
 
 
 class PSXMarketCalendar:
     """PSX market session calendar managing trading hours, Friday split schedules, and holidays."""
 
-    def __init__(self, custom_holidays: Optional[set[datetime.date]] = None) -> None:
+    def __init__(
+        self,
+        custom_holidays: Optional[set[datetime.date]] = None,
+        holidays_file: Optional[Path] = None,
+    ) -> None:
         """Initialize the PSX market calendar.
 
         Args:
             custom_holidays: Optional set of extra holiday dates to merge.
+            holidays_file: Holiday YAML file. Defaults to ``<config dir>/market_holidays.yaml``.
         """
         self.tz = PKT_TZ
-        self._holidays: set[datetime.date] = set(DECLARED_HOLIDAYS)
+        self.table = load_holidays(holidays_file)
+        self._holidays: set[datetime.date] = set(self.table.declared)
         if custom_holidays:
             self._holidays.update(custom_holidays)
 
@@ -94,7 +127,7 @@ class PSXMarketCalendar:
         Returns:
             True if date is a fixed national or declared Islamic/PSX holiday.
         """
-        if (dt.month, dt.day) in FIXED_HOLIDAYS:
+        if (dt.month, dt.day) in self.table.fixed:
             return True
         return dt in self._holidays
 

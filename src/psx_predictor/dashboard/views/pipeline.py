@@ -8,6 +8,7 @@ from psx_predictor.dashboard.components.help import section_title
 from psx_predictor.dashboard.components.jobs_panel import run_button
 from psx_predictor.dashboard.components.ui import disclaimer, kpi_row, page_header, step_row
 from psx_predictor.dashboard.theme import palette
+from psx_predictor.monitoring.reference_data import reference_data_warnings
 
 p = palette()
 page_header("Pipeline health", "What the daily run did, what failed, and how fresh the data is.")
@@ -63,6 +64,13 @@ kpi_row(
     ["pl_last_run", "pl_last_ok", "pl_prices", "pl_macro", "pl_predictions"],
 )
 st.write("")
+
+reference_warnings = reference_data_warnings()
+if reference_warnings:
+    with st.container(border=True):
+        section_title("Numbers to update by hand", "pl_reference")
+        for text in reference_warnings:
+            st.warning(text)
 
 left, right = st.columns([1, 1.4], gap="large")
 with left:
