@@ -455,7 +455,11 @@ This registers a "PSX Daily Pipeline" task that checks every hour and at log-on.
 close (17:00 PKT Mon-Thu, 18:00 PKT Fri, when the closing prices are published), skips holidays,
 and retries a failed day up to three times. If the laptop was off, the missed run happens at the
 next check, as long as the next session has not opened yet.
-Output is written to `data\scheduler.out.log`; each run is also recorded in `data\pipeline.log`.
+After each run Windows shows a notification with the new calls, or with what went wrong; a click
+opens the dashboard. The same text is in `data\reports\daily_summary.txt`. Try it with
+`uv run psx schedule test-alert`, or turn it off with `notify: false` in `config/settings.yaml`.
+The log is `data\scheduler.log` (at most four files of 2 MB); each run is also recorded in
+`data\pipeline.log`.
 To remove the task, run the same script with `-Uninstall`.
 
 On macOS the equivalent is `bash scripts/install_laptop_schedule_macos.sh` (launchd).

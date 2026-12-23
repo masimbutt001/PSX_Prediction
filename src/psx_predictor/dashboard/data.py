@@ -16,17 +16,10 @@ from psx_predictor.config.schema import AppConfig
 from psx_predictor.news.classifier import ROUTINE_NOTICES
 from psx_predictor.news.relevance import OTHER
 from psx_predictor.predictions.track_record import fair_calls, scoreboard, scored_calls
+from psx_predictor.scheduler.jobs import STEP_LABELS as STEP_LABELS
 from psx_predictor.storage.parquet_io import read_parquet
 
 SPARK_SESSIONS = 30
-STEP_LABELS = {
-    "update_prices": "Prices",
-    "collect_news": "News and announcements",
-    "update_macro": "Macro (USD/PKR, Brent, KSE-100)",
-    "build_features": "Features",
-    "generate_predictions": "Predictions",
-    "audit_predictions": "Audit of past predictions",
-}
 
 
 def _date_col(df: pd.DataFrame) -> str:

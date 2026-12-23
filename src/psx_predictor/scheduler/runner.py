@@ -20,6 +20,7 @@ from psx_predictor.scheduler.jobs import (
     EOD_RUN_TIME_FRI,
     EOD_RUN_TIME_MON_THU,
     MAX_RUNS_PER_DAY,
+    STEP_LABELS,
     DailyPipelineStep,
     PipelineRunReport,
     PipelineTaskResult,
@@ -527,8 +528,24 @@ class DailyPipelineRunner:
 
         # Print visual Rich summary table
         self._display_summary(report)
+        if not dry_run and not partial and self._target_symbols is None:
+            self._notify(report)
 
         return report
+
+    def _notify(self, report: PipelineRunReport) -> None:
+        """Save the day's summary and show it as a Windows notification."""
+        if not self.config.settings.notify:
+            return
+        from psx_predictor.monitoring.reference_data import reference_data_warnings
+        from psx_predictor.scheduler.notify import notify_run
+
+        try:
+            warnings = reference_data_warnings(storage_paths=self.paths)
+            alert = notify_run(report, self.paths, warnings)
+            logger.info(f"Alert: {alert.text}")
+        except Exception as exc:  # an alert must never turn a good run into a failed one
+            logger.warning(f"Could not send the daily alert: {exc}")
 
     def _local_today(self) -> datetime.date:
         """Today's date in the configured market timezone (Asia/Karachi by default)."""
@@ -659,6 +676,7 @@ class DailyPipelineRunner:
             else:
                 status_str = "[dim]SKIPPED[/dim]"
 
+            logger.info(f"{STEP_LABELS.get(t.step.value, t.step.value)}: {t.status}. {t.message}")
             table.add_row(
                 str(idx),
                 t.step.value,

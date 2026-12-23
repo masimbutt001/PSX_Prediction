@@ -9,3 +9,4 @@ settings:
   reports_dir: "data/reports"
   log_level: "INFO"
   timezone: "Asia/Karachi"
+  notify: true  # Windows notification after each daily run

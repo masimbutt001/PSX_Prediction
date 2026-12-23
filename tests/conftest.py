@@ -27,6 +27,12 @@ def _own_data_dir(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setenv("PSX_DATA_DIR", str(tmp_path / "default_data"))
 
 
+@pytest.fixture(autouse=True)
+def _no_notifications(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Never show a real Windows notification from a test run."""
+    monkeypatch.setenv("PSX_NOTIFY", "0")
+
+
 _LOCAL_HOSTS = {"127.0.0.1", "::1", "localhost", "testserver", "0.0.0.0"}
 
 
