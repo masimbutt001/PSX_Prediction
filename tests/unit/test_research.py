@@ -248,7 +248,7 @@ class TestCli:
         rdir = tmp_path / "research"
         _write(rdir, sample)
         store = ResearchStore(research_dir=rdir)
-        monkeypatch.setattr("psx_predictor.cli.main._research_store", lambda: store)
+        monkeypatch.setattr("psx_predictor.cli.research._research_store", lambda: store)
         runner = CliRunner()
 
         res = runner.invoke(app, ["research", "list"])
