@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import datetime as dt
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Optional
 
@@ -25,9 +25,16 @@ from psx_predictor.storage.parquet_io import read_parquet, write_parquet_atomic
 
 FORECAST = "forecast"
 SWING = "swing"
+TEN_DAY = "ten_day"
 HOLD_ALL = "hold_all"
 
-COLUMNS = ["session", "account", "holds", "stocks", "decided_at", "on_time"]
+# The ten-day account owns this many stocks and chooses again after this many sessions.
+TEN_DAY_PICKS = 5
+TEN_DAY_SESSIONS = 10
+
+# `parts`: into how many equal parts the account splits its money. `renewed`: the session after
+# which the picks were last chosen, only for the ten-day account.
+COLUMNS = ["session", "account", "holds", "stocks", "parts", "renewed", "decided_at", "on_time"]
 
 
 @dataclass(frozen=True)
@@ -46,6 +53,12 @@ ACCOUNTS: dict[str, Account] = {
             FORECAST,
             "Daily forecasts",
             "Own the stocks with a BUY forecast, sell on a SELL forecast, keep on HOLD.",
+        ),
+        Account(
+            TEN_DAY,
+            "Ten-day picks (experiment)",
+            f"Own the {TEN_DAY_PICKS} stocks the model ranks best for the next ten sessions and "
+            f"choose again after {TEN_DAY_SESSIONS} sessions.",
         ),
         Account(
             SWING,
@@ -94,6 +107,7 @@ class DecisionInputs:
     prices: dict[str, pd.DataFrame]
     predictions: pd.DataFrame
     news: pd.DataFrame
+    outlook: pd.DataFrame = field(default_factory=pd.DataFrame)  # saved ten-day rankings
     market: Optional[pd.Series] = None  # KSE-100 above its average, for the swing rule
 
 
@@ -113,18 +127,50 @@ def _forecast_calls(
     return dict(zip(calls["symbol"], calls["signal"].astype(str).str.upper(), strict=True))
 
 
+@dataclass
+class Wish:
+    """What an account wants to own, and when its picks were last chosen."""
+
+    holds: set[str] = field(default_factory=set)
+    renewed: str = ""
+
+
 class Rules:
     """Works out what each account wants to hold after a given session."""
 
     def __init__(self, inputs: DecisionInputs, calendar: Optional[PSXMarketCalendar] = None):
         self.inputs = inputs
         self.calendar = calendar or PSXMarketCalendar()
+        self._sessions = market_sessions(inputs.prices)
         self._signals: dict[str, pd.DataFrame] = {}
         for sym, prices in inputs.prices.items():
             try:
                 self._signals[sym] = _rule_signals(prices)
             except (ValueError, KeyError) as exc:
                 logger.warning(f"Paper trading: no rule signals for {sym}: {exc}")
+
+    def decide(self, account: str, session: str, before: Wish) -> Wish:
+        """The account's wish for the open after `session`."""
+        if account == TEN_DAY:
+            return self._ten_day(session, before)
+        return Wish(self.holds(account, session, before.holds))
+
+    def _ten_day(self, session: str, before: Wish) -> Wish:
+        from psx_predictor.predictions.shared_live import latest_outlook
+
+        keep = Wish(before.holds & set(self.inputs.prices), before.renewed)
+        if before.renewed:
+            waited = sum(before.renewed < s <= session for s in self._sessions)
+            if waited < TEN_DAY_SESSIONS:
+                return keep
+        opens = self.calendar.open_time(
+            self.calendar.next_trading_day(dt.date.fromisoformat(session))
+        )
+        ranking = latest_outlook(self.inputs.outlook, session, before=opens)
+        if ranking.empty:  # not ranked in time: keep the stocks and choose the next evening
+            return keep
+        ranked = ranking[ranking["symbol"].isin(self.inputs.prices)]
+        return Wish(set(ranked.head(TEN_DAY_PICKS)["symbol"]), session)
 
     def holds(self, account: str, session: str, before: set[str]) -> set[str]:
         """Stocks to own at the open after `session`. `before` is what the account wanted
@@ -230,19 +276,21 @@ def update_decisions(
     ledger = ledger[~ledger["session"].isin(todo)]
     rules = Rules(inputs, cal)
     stocks = ",".join(sorted(inputs.prices))
-    wanted = _last_holds(ledger)
+    wanted = _last_wishes(ledger)
     rows: list[dict[str, Any]] = []
     for session in todo:
         if progress is not None:
             progress(session)
         for key in ACCOUNTS:
-            wanted[key] = rules.holds(key, session, wanted.get(key, set()))
+            wanted[key] = rules.decide(key, session, wanted.get(key, Wish()))
             rows.append(
                 {
                     "session": session,
                     "account": key,
-                    "holds": ",".join(sorted(wanted[key])),
+                    "holds": ",".join(sorted(wanted[key].holds)),
                     "stocks": stocks,
+                    "parts": TEN_DAY_PICKS if key == TEN_DAY else len(inputs.prices),
+                    "renewed": wanted[key].renewed,
                     "decided_at": at.astimezone(dt.timezone.utc).isoformat(),
                     "on_time": still_open(session),
                 }
@@ -256,12 +304,15 @@ def update_decisions(
     return DecisionUpdate(out, todo, f"Decided {len(todo)} session{'s' if len(todo) > 1 else ''}.")
 
 
-def _last_holds(ledger: pd.DataFrame) -> dict[str, set[str]]:
+def _last_wishes(ledger: pd.DataFrame) -> dict[str, Wish]:
     """What each account wanted at its newest note."""
     if ledger.empty:
         return {}
     newest = ledger.sort_values("session").groupby("account").tail(1)
-    return {str(r["account"]): set(split_list(r["holds"])) for _, r in newest.iterrows()}
+    return {
+        str(r["account"]): Wish(set(split_list(r["holds"])), str(r["renewed"] or ""))
+        for _, r in newest.iterrows()
+    }
 
 
 def load_inputs(
@@ -271,6 +322,7 @@ def load_inputs(
 ) -> DecisionInputs:
     """Read prices, forecasts, news and the KSE-100 trend from the data folder."""
     from psx_predictor.backtesting.swing import market_uptrend
+    from psx_predictor.predictions.shared_live import load_outlook
 
     def read(path: Path) -> pd.DataFrame:
         return read_parquet(path) if path.exists() else pd.DataFrame()
@@ -288,5 +340,6 @@ def load_inputs(
             else read(storage_paths["predictions"] / "predictions.parquet")
         ),
         news=read(storage_paths["processed_news"] / "news_signals.parquet"),
+        outlook=load_outlook(storage_paths),
         market=market_uptrend(read(storage_paths["processed_macro"] / "macro_daily.parquet")),
     )

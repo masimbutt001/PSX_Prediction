@@ -28,6 +28,8 @@ def _notes(plan: dict[str, str], stocks: str = "AAA,BBB", account: str = "macd")
                 "account": account,
                 "holds": holds,
                 "stocks": stocks,
+                "parts": len(stocks.split(",")),
+                "renewed": "",
                 "decided_at": "",
                 "on_time": True,
             }
@@ -186,6 +188,36 @@ def test_missed_sessions_are_filled_but_forecasts_are_not_made_up(tmp_path: Path
     assert not late["on_time"].any()
     assert _holds(done.decisions, "2026-12-22", dec.FORECAST) == "AAA"
     assert _holds(done.decisions, "2026-12-23", dec.FORECAST) == "AAA,CCC"
+
+
+def test_ten_day_picks_stay_for_ten_sessions(tmp_path: Path) -> None:
+    prices = {f"S{i}": _prices(seed=i) for i in range(8)}
+    days = dec.market_sessions(prices)[-12:]
+    ranks = pd.DataFrame(
+        [
+            {
+                "session": day,
+                "symbol": f"S{(i + n) % 8}",
+                "chance": 0.6 - i / 100,
+                "rank": i + 1,
+                "stocks": 8,
+                "made_at": f"{day}T13:00:00+00:00",
+            }
+            for n, day in enumerate(days)
+            for i in range(8)
+        ]
+    )
+    # The ranking due on the renewal day was made too late, so the picks wait one more day.
+    ranks.loc[ranks["session"] == days[10], "made_at"] = f"{days[11]}T09:00:00+00:00"
+    rules = dec.Rules(dec.DecisionInputs(prices, pd.DataFrame(), pd.DataFrame(), ranks))
+    wish = dec.Wish()
+    seen = []
+    for day in days:
+        wish = rules.decide(dec.TEN_DAY, day, wish)
+        seen.append(sorted(wish.holds))
+    assert all(picks == ["S0", "S1", "S2", "S3", "S4"] for picks in seen[:11])
+    assert seen[11] == sorted(f"S{(i + 11) % 8}" for i in range(5))
+    assert wish.renewed == days[11]
 
 
 def test_update_saves_results_and_a_summary(tmp_path: Path) -> None:

@@ -1,7 +1,7 @@
 """Live (non dry-run) tests for the daily EOD pipeline.
 
 Every network call is replaced with local fake data, so these tests run offline but still
-exercise the real code path of all six steps: collectors, storage, features, prediction and
+exercise the real code path of all steps: collectors, storage, features, prediction and
 audit. They exist because the earlier test suite only covered dry runs, which hid broken
 imports in the live steps.
 """
@@ -137,8 +137,8 @@ def _no_index_source(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(SCSIndexCollector, "fetch", lambda self, name, start, end: {})
 
 
-def test_live_pipeline_runs_all_six_steps(tmp_path: Path, offline_network: Any) -> None:
-    """All six steps succeed for real and leave their data on disk."""
+def test_live_pipeline_runs_every_step(tmp_path: Path, offline_network: Any) -> None:
+    """Every step succeeds for real and leaves its data on disk."""
     data_dir = tmp_path / "data"
     runner = DailyPipelineRunner(data_dir=data_dir, retry_delay=0.01)
 
@@ -159,9 +159,11 @@ def test_live_pipeline_runs_all_six_steps(tmp_path: Path, offline_network: Any) 
     predictions = read_parquet(paths["predictions"] / "predictions.parquet")
     assert list(predictions["symbol"].unique()) == ["OGDC"]
 
-    # First run ever, so the weekly retrain ran and saved the models
-    assert (paths["models"] / "OGDC" / "xgboost.joblib").exists()
-    assert runner.last_retrain_date() is not None
+    # First run ever, so the weekly training was due; one stock is too little for the shared
+    # model, so the forecast came from the stock's own model and training stays due.
+    assert "Not enough history for the shared model" in report.tasks[-1].message
+    assert predictions["model_name"].tolist() == ["XGBoost"]
+    assert runner.last_retrain_date() is None
 
 
 def test_skip_non_trading_days(tmp_path: Path) -> None:

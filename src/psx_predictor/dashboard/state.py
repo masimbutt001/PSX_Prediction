@@ -253,6 +253,14 @@ def tradable_symbols() -> list[str]:
 
 
 @st.cache_data(ttl=CACHE_TTL_SECONDS, show_spinner=False)
+def ten_day_outlook() -> pd.DataFrame:
+    """The newest ten-day ranking of all followed stocks."""
+    from psx_predictor.predictions.shared_live import latest_outlook, load_outlook
+
+    return latest_outlook(load_outlook(get_paths()))
+
+
+@st.cache_data(ttl=CACHE_TTL_SECONDS, show_spinner=False)
 def paper_results() -> dict[str, pd.DataFrame]:
     """Values, trades, positions, notes and the summary of the paper accounts."""
     from psx_predictor.macro.schemas import MacroIndicatorType

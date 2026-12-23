@@ -272,11 +272,46 @@ def probability_gauge(up_prob: float, mode: Optional[Mode] = None) -> go.Figure:
     return fig
 
 
+# Plain names of the shared model's inputs, for the "why" chart.
+INPUT_NAMES: dict[str, str] = {
+    "log_ret_1d": "Move, last day",
+    "log_ret_3d": "Move, 3 days",
+    "log_ret_5d": "Move, 5 days",
+    "log_ret_10d": "Move, 10 days",
+    "log_ret_20d": "Move, 20 days",
+    "price_to_sma_20": "Price vs 20-day average",
+    "price_to_sma_50": "Price vs 50-day average",
+    "price_to_sma_200": "Price vs 200-day average",
+    "price_to_ema_12": "Price vs fast average",
+    "price_to_ema_26": "Price vs slow average",
+    "volatility_20d": "Daily swings, 20 days",
+    "atr_pct_14": "Daily range, 14 days",
+    "bb_bandwidth": "Bollinger band width",
+    "bb_pct_b": "Place in Bollinger bands",
+    "rel_volume_20": "Volume vs normal",
+    "volume_roc_5": "Volume change, 5 days",
+    "price_to_vwap_20": "Price vs 20-day VWAP",
+    "price_to_avwap_ytd": "Price vs VWAP this year",
+    "price_to_cloud": "Price vs Ichimoku cloud",
+    "cloud_thickness_pct": "Ichimoku cloud width",
+    "price_to_supertrend": "Price vs Supertrend",
+    "price_to_psar": "Price vs Parabolic SAR",
+    "donchian_pos_20": "Place in 20-day range",
+    "donchian_width_pct_20": "Width of 20-day range",
+    "mfi_14": "Money flow index",
+    "cmf_20": "Buying pressure (CMF)",
+    "roc_10": "Rate of change, 10 days",
+    "rsi_14": "RSI",
+    "adx_14": "Trend strength (ADX)",
+    "ao_pct": "Awesome Oscillator",
+}
+
+
 def drivers_chart(drivers: dict[str, float], mode: Optional[Mode] = None) -> go.Figure:
     """Horizontal bars of the top prediction drivers (positive pushes UP)."""
     p = palette(mode)
     items = sorted(drivers.items(), key=lambda kv: abs(float(kv[1])))[-6:]
-    names = [k.replace("_", " ") for k, _ in items]
+    names = [INPUT_NAMES.get(k, k.replace("_", " ")) for k, _ in items]
     vals = [float(v) for _, v in items]
     fig = go.Figure(
         go.Bar(

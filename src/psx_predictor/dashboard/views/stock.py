@@ -299,9 +299,30 @@ with right:
                 st.plotly_chart(
                     drivers_chart(drivers), width="stretch", config={"displayModeBar": False}
                 )
-                st.caption("Bars show how much the model relies on each input.")
+                st.caption(
+                    "Bars to the right push today's chance of UP higher, bars to the left push "
+                    "it lower."
+                    if str(latest.get("model_name", "")).startswith("Shared")
+                    else "Bars show how much the model relies on each input."
+                )
             if research.get("agrees_with_model") is False:
                 st.warning("The latest research disagrees with the model's direction.")
+
+    ranking = state.ten_day_outlook()
+    row = ranking[ranking["symbol"] == symbol] if not ranking.empty else ranking
+    if not row.empty:
+        with st.container(border=True):
+            section_title("Next ten sessions, experiment", "sd_ten_day", level=6)
+            place, stocks = int(row["rank"].iloc[0]), int(row["stocks"].iloc[0])
+            st.markdown(
+                f"Ranked **{place} of {stocks}**, with a {float(row['chance'].iloc[0]):.0%} chance "
+                "to do better than the middle stock."
+            )
+            st.caption(
+                "Do not trade on this. In the test on 2025 and 2026 the best-ranked stocks did "
+                "not beat the others after costs. The Paper trading page follows it with "
+                "pretend money."
+            )
 
 # ---- Tabs ----
 tab_hist, tab_money, tab_risk, tab_news, tab_research = st.tabs(

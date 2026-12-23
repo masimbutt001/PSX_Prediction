@@ -1575,7 +1575,7 @@ def _library_backtest_cli(
 
 def _generate_prediction_cli(
     symbol: str,
-    model: str = "xgboost",
+    model: str = "shared",
     target: str = "target_next_day_dir",
     save: bool = True,
 ) -> None:
@@ -1648,9 +1648,10 @@ def predict_main(
         typer.Option(
             "--model",
             "-m",
-            help="Predictive model: 'xgboost', 'random_forest', or 'logistic'",
+            help="'shared' (one model for all stocks), or this stock alone: 'xgboost', "
+            "'random_forest', 'logistic'",
         ),
-    ] = "xgboost",
+    ] = "shared",
     target: Annotated[
         str,
         typer.Option(
@@ -1692,9 +1693,10 @@ def predict_generate(
         typer.Option(
             "--model",
             "-m",
-            help="Predictive model: 'xgboost', 'random_forest', or 'logistic'",
+            help="'shared' (one model for all stocks), or this stock alone: 'xgboost', "
+            "'random_forest', 'logistic'",
         ),
-    ] = "xgboost",
+    ] = "shared",
     target: Annotated[
         str,
         typer.Option(

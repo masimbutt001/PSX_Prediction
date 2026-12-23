@@ -1,7 +1,8 @@
 """The money side of the paper accounts: fills, costs, dividends and results.
 
 Each account starts with the same pretend money. A stock it wants gets an equal part of the
-account (1 / number of followed stocks); the rest stays in cash. Orders fill at the next
+account (one part per followed stock, or per pick for the ten-day account); the rest stays in
+cash. Orders fill at the next
 session's opening price with the usual PSX costs. No order fills in a stock that is locked at
 its daily limit or did not trade that day; it is tried again the next day.
 """
@@ -134,7 +135,7 @@ def replay_account(
     costs = cost_model or TransactionCostModel()
     book = _Book(account, start_cash)
     plan = [
-        (str(r["session"]), set(split_list(r["holds"])), max(len(split_list(r["stocks"])), 1))
+        (str(r["session"]), set(split_list(r["holds"])), max(int(r["parts"]), 1))
         for r in notes.sort_values("session").to_dict("records")
     ]
     if not plan:

@@ -152,7 +152,7 @@ with tab_live:
         window = (
             st.segmented_control(
                 "Window",
-                ["30 days", "90 days", "All time"],
+                ["30 days", "90 days", "All time", "New model"],
                 default="90 days",
                 label_visibility="collapsed",
                 key="perf_window",
@@ -160,8 +160,10 @@ with tab_live:
             or "90 days"
         )
         help_button("pf_window")
-    days = {"30 days": 30, "90 days": 90, "All time": None}[window]
+    days = {"30 days": 30, "90 days": 90}.get(window)
     res = data.resolved_predictions(preds)
+    if window == "New model" and not res.empty:
+        res = res[res["model_name"].astype(str).str.startswith("Shared")]
     if days and not res.empty:
         cutoff = (pd.Timestamp.today() - pd.Timedelta(days=days)).strftime("%Y-%m-%d")
         res = res[res["target_date"].astype(str) >= cutoff]
