@@ -23,9 +23,13 @@ MARKET_INDICATORS = (
     MacroIndicatorType.KSE_100,
 )
 
-# Series whose absence is only a warning: no free source reliably publishes the KSE-100 history,
-# so a missing index day must not fail the whole daily run.
+# Series whose absence is only a warning: a missing index day must not fail the daily run.
 OPTIONAL_MARKET_INDICATORS = (MacroIndicatorType.KSE_100,)
+
+# With this many saved index closes the history is in place, and an update asks only for
+# the days since INDEX_OVERLAP_DAYS before the newest one.
+INDEX_HISTORY_MIN = 1000
+INDEX_OVERLAP_DAYS = 10
 
 # Series read whole from config/macro_rates.yaml on every update. The file is the full truth
 # for them, so a saved row that is no longer in the file was corrected and must not stay.
@@ -96,10 +100,36 @@ class MacroStorage:
     ) -> list[MacroDataPoint]:
         """Fetch and combine all SBP, PBS, and financial market macroeconomic series."""
         sbp_points = self.sbp_collector.fetch_all()
-        market_points = self.market_collector.fetch_all(start_date=start_date, end_date=end_date)
+        market_points = self.market_collector.fetch_all(
+            start_date=start_date,
+            end_date=end_date,
+            index_start=start_date or self._index_start(),
+        )
         all_points = sbp_points + market_points
         logger.info(f"Collected total of {len(all_points)} macroeconomic observations.")
         return all_points
+
+    def index_closes(self, indicator: MacroIndicatorType) -> pd.Series:
+        """Saved closes of an index (KSE_100 or KMI_30) by date; empty when there are none."""
+        if not self.raw_file.exists():
+            return pd.Series(dtype=float)
+        raw = read_parquet(self.raw_file)
+        rows = raw[raw["indicator"] == indicator.value].drop_duplicates(
+            "observation_date", keep="last"
+        )
+        days = pd.to_datetime(rows["observation_date"]).dt.date
+        return pd.Series(rows["value"].astype(float).to_numpy(), index=days).sort_index()
+
+    def _index_start(self) -> Optional[datetime.date]:
+        """First day to ask the index source for; None for the whole history."""
+        saved = [
+            self.index_closes(ind)
+            for ind in (MacroIndicatorType.KSE_100, MacroIndicatorType.KMI_30)
+        ]
+        if any(len(s) < INDEX_HISTORY_MIN for s in saved):
+            return None
+        newest: datetime.date = min(s.index[-1] for s in saved)
+        return newest - datetime.timedelta(days=INDEX_OVERLAP_DAYS)
 
     def persist_raw(self, points: list[MacroDataPoint]) -> pd.DataFrame:
         """Persist raw macro points atomically, deduplicating on indicator & observation date."""
@@ -182,8 +212,8 @@ class MacroStorage:
                 on="_asof_dt",
                 direction="backward",
             )
-            # Forward-fill, and fill any initial dates prior to the earliest history
-            features_df[ind] = merged[ind].ffill().bfill()
+            # Days before the first release stay empty: a later value was not known then.
+            features_df[ind] = merged[ind].ffill()
 
         # Standard column renames. A series that was never collected stays empty (NaN)
         # rather than being filled with an invented constant.

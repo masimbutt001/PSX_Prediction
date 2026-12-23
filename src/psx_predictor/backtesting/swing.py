@@ -32,11 +32,13 @@ import pandas as pd
 
 from psx_predictor.backtesting.metrics import BacktestMetrics, calculate_backtest_metrics
 from psx_predictor.backtesting.simulator import (
+    BacktestSimulator,
     OrderSide,
     SimulationResult,
     TradeRecord,
     TransactionCostModel,
 )
+from psx_predictor.backtesting.universe import Membership
 from psx_predictor.features.technical import compute_all_technical_features
 from psx_predictor.processing.corporate_actions import adjusted_ohlcv, apply_corporate_actions
 
@@ -210,8 +212,8 @@ def blackout_windows_from_news(
 def market_uptrend(macro: Optional[pd.DataFrame], sma: int = 50) -> Optional[pd.Series]:
     """KSE-100 close above its SMA, indexed by session date; None when history is too short.
 
-    The macro table back-fills KSE-100 before its first real observation, so only
-    sessions where the index value actually changes count towards the history.
+    A missing index day carries the last value forward, so only sessions where the value
+    actually changes count towards the history.
     """
     if macro is None or macro.empty or "kse100_index" not in macro.columns:
         return None
@@ -396,6 +398,7 @@ def run_swing_backtest(
     market_filter: Optional[pd.Series] = None,
     risk_free_rate: float = 0.12,
     start_date: Optional[dt.date] = None,
+    in_index: Optional[Membership] = None,
 ) -> SwingBacktestResult:
     """Backtest the swing strategy on one stock's daily prices.
 
@@ -409,6 +412,8 @@ def run_swing_backtest(
         market_filter: KSE-100 above its SMA 50, indexed by date; None skips the filter.
         risk_free_rate: Annual rate for the Sharpe ratio.
         start_date: Only report from this date (indicators still warm up on earlier data).
+        in_index: Tells on which days the stock was in the index. New trades open only on
+            those days, and buy-and-hold owns the stock only then.
     """
     if initial_cash <= 0:
         raise ValueError("initial_cash must be positive.")
@@ -449,6 +454,7 @@ def run_swing_backtest(
             f"Prices are adjusted for {full.attrs['dividends']} cash dividends, so the "
             "strategy and buy-and-hold both earn the dividends paid while they hold."
         )
+    member = np.ones(len(df), dtype=bool) if in_index is None else in_index(df["trade_date"])
     windows = blackout_windows or []
     use_market = config.use_market_filter and market_filter is not None
     if config.use_market_filter and market_filter is None:
@@ -636,7 +642,7 @@ def run_swing_backtest(
             ):
                 pending_exit = "Supertrend flipped down"
         elif bool(sig.at[i, "entry"]) and i + 1 < len(df):
-            allowed = not _in_windows(day, windows)
+            allowed = bool(member[i]) and not _in_windows(day, windows)
             if use_market and market_filter is not None:
                 ok = market_filter.get(day)
                 # Unknown KSE-100 state for this day (no reading yet) does not block.
@@ -691,7 +697,15 @@ def run_swing_backtest(
     if trade is not None:
         swing_trades.append(trade)
 
-    bench = _buy_and_hold(df, initial_cash, costs, symbol)
+    if member.all():
+        bench = _buy_and_hold(df, initial_cash, costs, symbol)
+    else:
+        bench = BacktestSimulator(initial_cash=initial_cash, cost_model=costs).simulate(
+            df=df,
+            signals=member.astype(float),
+            symbol=symbol,
+            strategy_name="Buy and hold",
+        )
     return SwingBacktestResult(
         simulation=sim,
         metrics=metrics,

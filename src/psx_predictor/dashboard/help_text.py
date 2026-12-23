@@ -44,7 +44,7 @@ HELP: dict[str, HelpTopic] = {
         "KSE-100",
         """
         **What it is:** the main index of the Pakistan Stock Exchange, made of the 100
-        biggest companies. It is read from the PSX website during the daily run.
+        biggest companies. It is read from SCS Trade during the daily run.
 
         **What it tells you:** the big number is the index level at the last close. The line
         below is how much it moved that day.
@@ -712,8 +712,9 @@ HELP: dict[str, HelpTopic] = {
     "bt_universe": _t(
         "Same rules on every stock",
         """
-        **What it is:** the same swing settings replayed on every tracked stock that has
-        enough history.
+        **What it is:** the same swing settings replayed on every stock that was in the
+        KMI-30 index at some time, only on the days it was in the index. Testing only
+        today's stocks would flatter the result, because today's list holds the winners.
 
         **How to read it:** it shows whether the rules work broadly or only on one stock. A
         rule that wins on one stock but loses on most is probably luck. Compare **Return** with
@@ -727,7 +728,8 @@ HELP: dict[str, HelpTopic] = {
         """
         **What it is:** every strategy in the library, plus the swing pullback, replayed on
         every stock with the same costs, then averaged per strategy. Each row is next to
-        buy and hold over exactly the same sessions.
+        buy and hold over exactly the same sessions. A stock counts only on the days it was
+        in the KMI-30 index, so companies that later left the index are part of the test.
 
         **The columns:**
         - **Return / Buy and hold:** the whole period, averaged over stocks.
@@ -925,12 +927,13 @@ HELP: dict[str, HelpTopic] = {
     "pl_reference": _t(
         "Numbers to update by hand",
         """
-        **What it is:** a reminder about three small tables that are typed in by hand: the
-        State Bank policy rate, monthly inflation, and the PSX holiday list.
+        **What it is:** a reminder about four small tables that are kept by hand: the State
+        Bank policy rate, monthly inflation, the PSX holiday list, and the list of stocks
+        the app follows.
 
         **When it shows:** after a State Bank meeting that nobody has checked, when last
-        month's inflation is missing, or when this year's holiday list is not entered. When
-        everything is current, this box is hidden.
+        month's inflation is missing, when this year's holiday list is not entered, or when
+        PSX has changed the KMI-30 list. When everything is current, this box is hidden.
 
         **What to do:** update the file named in the message, or ask Claude to do it.
         """,
@@ -1067,7 +1070,8 @@ HELP: dict[str, HelpTopic] = {
         "Smart money test",
         """
         **What it is:** a check of whether the smart money score has said anything about
-        what came next. Every session of every stock is put in a bucket by its score, and
+        what came next. Every session of every stock, while it was in KMI-30, is put in a
+        bucket by its score, and
         the return over the next 5, 10 or 20 sessions is averaged per bucket.
 
         **How to read it:**

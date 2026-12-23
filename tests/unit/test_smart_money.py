@@ -149,7 +149,11 @@ def test_cli_scan_and_backtest(
     from psx_predictor.cli import smart_money as cli
     from psx_predictor.storage.parquet_io import write_parquet_atomic
 
-    paths = {"processed_prices": tmp_path / "prices", "reports": tmp_path / "reports"}  # type: ignore[operator]
+    paths = {
+        "processed_prices": tmp_path / "prices",  # type: ignore[operator]
+        "processed_index": tmp_path / "index",  # type: ignore[operator]
+        "reports": tmp_path / "reports",  # type: ignore[operator]
+    }
     paths["processed_prices"].mkdir()
     for i, sym in enumerate(("AAA", "BBB")):
         df = _bars(300, seed=i)

@@ -9,6 +9,7 @@ import pytest
 from typer.testing import CliRunner
 
 from psx_predictor.cli.main import app
+from psx_predictor.macro.index_collector import SCSIndexCollector
 from psx_predictor.macro.market_collector import MarketMacroCollector
 from psx_predictor.macro.sbp_collector import SBPMacroCollector
 from psx_predictor.macro.schemas import MacroDataPoint, MacroIndicatorType
@@ -55,6 +56,12 @@ def test_sbp_collector_rates() -> None:
     first_kibor = kibor[0]
     assert first_kibor.indicator == MacroIndicatorType.KIBOR_6M.value
     assert first_kibor.value > first_rate.value  # KIBOR maintains spread over policy rate
+
+
+@pytest.fixture(autouse=True)
+def _no_index_source(monkeypatch: pytest.MonkeyPatch) -> None:
+    """SCS Trade has no index closes (tests/unit/test_index_data.py covers that source)."""
+    monkeypatch.setattr(SCSIndexCollector, "fetch", lambda self, name, start, end: {})
 
 
 def _offline_market(monkeypatch: pytest.MonkeyPatch) -> None:

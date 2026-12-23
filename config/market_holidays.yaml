@@ -11,14 +11,15 @@
 #   current year has no list. Do not enter guessed dates: a wrong entry makes the daily run
 #   skip a real trading day.
 
-# Closed on the same date every year (MM-DD).
+# Closed on the same date every year (MM-DD). `since` is the first year PSX kept the day:
+# it traded on 9 November 2021.
 fixed:
   - {day: "02-05", name: "Kashmir Solidarity Day"}
   - {day: "03-23", name: "Pakistan Day"}
   - {day: "05-01", name: "Labour Day"}
   - {day: "05-28", name: "Youm-e-Takbeer"}
   - {day: "08-14", name: "Independence Day"}
-  - {day: "11-09", name: "Allama Iqbal Day"}
+  - {day: "11-09", name: "Allama Iqbal Day", since: 2022}
   - {day: "12-25", name: "Quaid-e-Azam Day / Christmas"}
 
 # Moon-based and one-off closures, by year.

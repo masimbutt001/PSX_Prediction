@@ -159,6 +159,12 @@ uv run psx data update --symbols SYS,ENGROH
 uv run psx data corporate-actions
 uv run psx data corporate-actions --show
 
+# Load every KMI-30 list since November 2021 and the prices of stocks that left the index.
+# All-stock backtests then use each stock only while it was in KMI-30. The first run asks PSX
+# for about 100 small files, 10 seconds apart; after that the daily run reads one a week.
+uv run psx data kmi30
+uv run psx data kmi30 --show
+
 # Swing backtest on every stock, with an early vs later (out-of-sample) split
 uv run psx backtest --strategy swing --all --oos-from 2025-06-01
 
@@ -247,9 +253,10 @@ uv run psx macro show
 
 SBP policy rates and PBS CPI releases are read from `config/macro_rates.yaml`. Add a line there
 whenever SBP announces a decision or PBS publishes CPI. 6-month KIBOR is currently estimated as
-the policy rate plus the spread set in that file. USD/PKR, Brent and KSE-100 come from Yahoo
+the policy rate plus the spread set in that file. USD/PKR and Brent come from Yahoo
 Finance; if Yahoo fails, the previously saved values are kept and the macro step is reported as
-failed (no synthetic data is generated).
+failed (no synthetic data is generated). KSE-100 and KMI-30 closes come from SCS Trade (full
+history since November 2021 on the first run). Days before a series starts stay empty.
 
 ### 8. FastAPI REST Backend (`psx api`)
 ```bash

@@ -319,11 +319,13 @@ def _comparison(cash: float, rf: float) -> pd.DataFrame:
         w, mk = _swing_inputs(sym)
         return {"blackout_windows": w, "market_filter": mk}
 
+    universe = state.test_universe()
     return compare_strategies(
-        {s: state.prices(s) for s in state.symbols()},
+        universe.prices,
         initial_cash=cash,
         risk_free_rate=rf,
         swing_inputs=swing_inputs,
+        membership=universe.membership,
     )
 
 
@@ -331,8 +333,8 @@ def _comparison(cash: float, rf: float) -> pd.DataFrame:
 def _universe_table(cfg: SwingStrategyConfig, cash: float, rf: float) -> list[dict]:  # type: ignore[type-arg]
     """One summary row per stock with enough history, for the same swing rules."""
     rows = []
-    for other in state.symbols():
-        px = state.prices(other)
+    universe = state.test_universe()
+    for other, px in universe.prices.items():
         if len(px) < cfg.trend_sma + 30:
             continue
         w, mk = _swing_inputs(other)
@@ -344,6 +346,7 @@ def _universe_table(cfg: SwingStrategyConfig, cash: float, rf: float) -> list[di
             blackout_windows=w,
             market_filter=mk,  # type: ignore[arg-type]
             risk_free_rate=rf,
+            in_index=universe.membership.get(other),
         )
         s = r.summary()
         p = r.periods()
@@ -490,6 +493,7 @@ def render_swing(
     with st.expander(":material/table_chart: Same rules on every stock"):
         inline_help("The same settings replayed on every stock with enough history.", "bt_universe")
         rows = _universe_table(cfg, cash, rf)
+        st.caption(state.test_universe().note)
         if rows:
             pct = st.column_config.NumberColumn(format="%+.1f%%")
             st.dataframe(
@@ -709,6 +713,7 @@ with tab_bt:
             if cmp_rows.empty:
                 st.caption("No stock has enough price history yet.")
             else:
+                st.caption(state.test_universe().note)
                 summ = summarize_comparison(cmp_rows)
                 view = pd.DataFrame(
                     {

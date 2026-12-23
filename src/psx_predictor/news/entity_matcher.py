@@ -209,6 +209,33 @@ DEFAULT_ALIASES: dict[str, list[str]] = {
         "Treet Corporation",
         "TREET",
     ],
+    "CNERGY": [
+        "Cnergyico PK Limited",
+        "Cnergyico PK",
+        "Cnergyico",
+        "CNERGY",
+    ],
+    "FATIMA": [
+        "Fatima Fertilizer Company Limited",
+        "Fatima Fertilizer Company",
+        "Fatima Fertilizer",
+        "FATIMA",
+    ],
+    "MTL": [
+        "Millat Tractors Limited",
+        "Millat Tractors",
+        "MTL",
+    ],
+    "NCPL": [
+        "Nishat Chunian Power Limited",
+        "Nishat Chunian Power",
+        "NCPL",
+    ],
+    "PIBTL": [
+        "Pakistan International Bulk Terminal Limited",
+        "Pakistan International Bulk Terminal",
+        "PIBTL",
+    ],
 }
 
 # Tickers that are also common lowercase English words or roots
@@ -223,6 +250,7 @@ CASE_SENSITIVE_TICKERS: set[str] = {
     "GAL",
     "TREET",
     "PEL",
+    "FATIMA",
 }
 
 

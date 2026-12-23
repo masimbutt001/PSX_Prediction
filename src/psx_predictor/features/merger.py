@@ -244,10 +244,12 @@ class MultiModalFeatureMerger:
 
         merged = merged.drop(columns=["_join_dt"])
 
-        # Forward fill and backward fill any edge missing macro values
+        # Carry the last known value forward. Days before the first release stay empty,
+        # because the value was not known then. A series never collected at all is 0.
         for col in MACRO_FEATURE_COLUMNS:
             if col in merged.columns:
-                merged[col] = merged[col].ffill().bfill().fillna(0.0)
+                known = merged[col].notna().any()
+                merged[col] = merged[col].ffill() if known else 0.0
 
         return merged
 

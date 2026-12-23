@@ -395,6 +395,7 @@ def score_backtest(
     frames: dict[str, pd.DataFrame],
     horizons: Iterable[int] = HORIZONS,
     split_date: Optional[Any] = None,
+    membership: Optional[dict[str, Any]] = None,
 ) -> dict[str, pd.DataFrame]:
     """Does a high score lead to better returns than usual?
 
@@ -408,6 +409,9 @@ def score_backtest(
     default the last 30% of sessions) and all sessions. ``auc`` is the chance that, of
     two sessions, the one followed by a rise had the higher score (0.5 = no signal).
 
+    With ``membership`` (see `backtesting.universe`) a stock counts only on the days it
+    was in the index.
+
     Forward windows overlap, so neighbouring sessions are not independent; treat
     differences of a fraction of a percent as noise.
     """
@@ -419,6 +423,8 @@ def score_backtest(
         if frame is None or frame.empty:
             continue
         fr = forward_returns(frame, horizons)
+        if membership and sym in membership:
+            fr = fr[membership[sym](fr.index)]
         if fr.empty:
             continue
         for h in horizons:

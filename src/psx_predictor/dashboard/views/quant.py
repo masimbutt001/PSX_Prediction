@@ -285,6 +285,7 @@ with tab_money:
         "a low one? Every KMI-30 stock and session, split into the early and later period.",
         "ql_smart_money",
     )
+    st.caption(state.test_universe().note)
     test = state.smart_money_test()
     buckets, auc = test["buckets"], test["auc"]
     if buckets.empty:

@@ -21,7 +21,7 @@ as files in this workspace. The files are read by a Python app, so the JSON
 must follow the schema below exactly.
 
 SYMBOLS: OGDC
-(Comma separated. Supported: the KMI-30 universe in D:\Development\PSX_Prediction\config\stocks.yaml, e.g. AIRLINK, ATRL, CPHL, DGKC, EFERT, ENGROH, FCCL, FFC, FFL, GAL, GHNI, HCAR, HUBC, LUCK, MARI, MEBL, MLCF, NML, NRL, OGDC, PAEL, PPL, PRL, PSO, SAZEW, SEARL, SNGP, SSGC, SYS, TREET)
+(Comma separated. Supported: the KMI-30 universe in D:\Development\PSX_Prediction\config\stocks.yaml, e.g. AIRLINK, ATRL, CNERGY, DGKC, EFERT, ENGROH, FATIMA, FCCL, FFC, FFL, GHNI, HUBC, LUCK, MARI, MEBL, MLCF, MTL, NCPL, NML, NRL, OGDC, PAEL, PIBTL, PPL, PRL, PSO, SAZEW, SEARL, SNGP, SYS)
 
 RESEARCH_DATE: today's date in Pakistan time (Asia/Karachi), format YYYY-MM-DD.
 

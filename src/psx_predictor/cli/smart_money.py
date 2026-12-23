@@ -100,14 +100,26 @@ def backtest_cmd(
     from psx_predictor.quant.smart_money import load_prices, score_backtest, smart_money_frame
 
     _, paths, symbols = _setup(symbol, all_symbols or not symbol)
-    prices = load_prices(paths, symbols)
+    membership = None
+    if symbol:
+        prices = load_prices(paths, symbols)
+    else:
+        from psx_predictor.backtesting.universe import load_test_universe
+
+        universe = load_test_universe(
+            paths, symbols, lambda s: load_prices(paths, [s]).get(s, pd.DataFrame())
+        )
+        prices, membership = universe.prices, universe.membership
+        console.print(f"[dim]{universe.note}[/dim]")
     frames = {s: smart_money_frame(df) for s, df in prices.items()}
     frames = {s: f for s, f in frames.items() if not f.empty}
     if not frames:
         console.print("[bold red]Not enough price history for any stock.[/bold red]")
         raise typer.Exit(code=1)
     with console.status(f"Testing the score on {len(frames)} stock(s)..."):
-        res = score_backtest(frames, split_date=oos_from.date() if oos_from else None)
+        res = score_backtest(
+            frames, split_date=oos_from.date() if oos_from else None, membership=membership
+        )
     buckets, auc = res["buckets"], res["auc"]
     if buckets.empty:
         console.print("[bold red]Not enough history after the score starts.[/bold red]")

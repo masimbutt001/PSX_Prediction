@@ -16,6 +16,7 @@ class MacroIndicatorType(str, Enum):
     CPI_MOM = "CPI_MOM"
     BRENT_CRUDE = "BRENT_CRUDE"
     KSE_100 = "KSE_100"
+    KMI_30 = "KMI_30"
 
 
 class MacroDataPoint(BaseModel):
