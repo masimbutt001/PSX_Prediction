@@ -9,6 +9,11 @@ import pytest
 
 from psx_predictor.models import shared, shared_evaluation
 from psx_predictor.models.split import SCALE_FREE_FEATURES
+from psx_predictor.predictions.predictor import LivePredictor
+from psx_predictor.predictions.shared_live import latest_outlook, load_outlook
+from psx_predictor.scheduler.jobs import DailyPipelineStep
+from psx_predictor.scheduler.runner import DailyPipelineRunner
+from psx_predictor.storage.parquet_io import write_parquet_atomic
 from psx_predictor.storage.paths import ensure_directories
 
 STOCKS = [f"S{i:02d}" for i in range(14)]
@@ -126,3 +131,54 @@ def test_quarters_cover_the_period_without_gaps() -> None:
     ]
     assert q[-1][1] == pd.Timestamp("2025-08-15")
     assert all(q[i][1] == q[i + 1][0] for i in range(len(q) - 1))
+
+
+def _save_features(paths: dict[str, Path]) -> None:
+    for sym, frame in _frames(signal=0.6).items():
+        frame = frame.assign(symbol=sym)
+        write_parquet_atomic(frame, paths["features_technical"] / f"{sym}_tech_features.parquet")
+
+
+def test_live_forecasts_come_from_the_shared_model(tmp_path: Path) -> None:
+    paths = ensure_directories(tmp_path)
+    _save_features(paths)
+    predictor = LivePredictor(paths, symbols=STOCKS)
+    records = [predictor.generate_prediction(s) for s in STOCKS]
+    assert {r.model_name for r in records} == {shared.MODEL_NAME}
+    assert {r.model_version for r in records} == {shared.MODEL_VERSION}
+    assert (paths["models"] / shared.MODEL_FILE).exists()
+    # rsi_14 drives the next move: the highest reading gets the highest chance and says why.
+    rsi = {s: f["rsi_14"].iloc[-1] for s, f in _frames(signal=0.6).items()}
+    chance = {r.symbol: r.up_probability for r in records}
+    assert np.corrcoef([rsi[s] for s in STOCKS], [chance[s] for s in STOCKS])[0, 1] > 0.8
+    assert "rsi_14" in records[0].drivers_json
+
+    assert predictor.shared.log_ten_day() == len(STOCKS)
+    assert predictor.shared.log_ten_day() == len(STOCKS)
+    saved = load_outlook(paths)
+    assert len(saved) == 2 * len(STOCKS)
+    newest = latest_outlook(saved)
+    assert newest["rank"].tolist() == list(range(1, len(STOCKS) + 1))
+    assert newest["chance"].is_monotonic_decreasing
+    too_early = dt.datetime(2020, 1, 1, tzinfo=dt.timezone.utc)
+    assert latest_outlook(saved, before=too_early).empty
+
+
+def test_weekly_step_trains_and_saves_the_shared_model(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    runner = DailyPipelineRunner(data_dir=tmp_path)
+    _save_features(runner.paths)
+    monkeypatch.setattr(
+        type(runner.config), "get_enabled_stocks", lambda self: [_Stock(s) for s in STOCKS]
+    )
+    report = runner.run_daily_pipeline(only_steps=[DailyPipelineStep.RETRAIN_MODELS])
+    assert report is not None and report.success
+    assert "14 stocks" in report.tasks[0].message
+    assert runner.last_retrain_date() is not None
+    assert shared.load(runner.paths) is not None
+
+
+class _Stock:
+    def __init__(self, symbol: str) -> None:
+        self.symbol = symbol

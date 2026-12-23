@@ -157,7 +157,8 @@ HELP: dict[str, HelpTopic] = {
         when the market opens next.
 
         **How it buys:** each stock gets an equal part of the account, one part for each stock
-        in the list. The rest waits in cash. An order does not fill when a stock is locked at
+        in the list. The ten-day account splits its money over its five picks. The rest waits
+        in cash. An order does not fill when a stock is locked at
         its daily limit; it is tried again the next day.
         """,
     ),
@@ -494,8 +495,9 @@ HELP: dict[str, HelpTopic] = {
         - The **chip** is the signal: BUY at 52% or more, SELL at 48% or less, HOLD in between.
         - **Confidence** is how far the chance is from 50%, scaled to 0 to 100%. A 60% chance
           gives 20% confidence, a 50% chance gives 0%.
-        - **Model** is the method used, normally XGBoost, retrained on this stock's own price
-          history each time.
+        - **Model** is the method used. "Shared XGBoost" learns from all KMI-30 stocks
+          together and is trained again every week. "XGBoost" is the older method, one model
+          for each stock.
         - **Research** is the stance from your newest research file, if any.
         - **Hit rate, 60 sessions** is how many of this stock's BUY and SELL calls were right
           over its last 60 scored sessions, next to the rule of always making the same call.
@@ -506,12 +508,28 @@ HELP: dict[str, HelpTopic] = {
     "sd_drivers": _t(
         "Why the model thinks this",
         """
-        **What it is:** the five inputs the model leaned on most, such as RSI, moving
-        averages or volume measures.
+        **What it is:** the five inputs that moved this forecast most, such as recent moves,
+        RSI or volume.
 
-        **How to read it:** a longer bar means the model used that input more when it learned
-        from this stock's history. It shows **which** inputs matter, not whether each one
-        pushes the price up or down today. Treat it as a guide to what the model is looking at.
+        **How to read it:** a green bar to the right pushed the chance of UP higher for this
+        stock today. A red bar to the left pushed it lower. A longer bar had more effect.
+
+        **Older forecasts** from the "XGBoost" model show only green bars. There a longer bar
+        means the model used that input more, not that it pushed the price up.
+        """,
+    ),
+    "sd_ten_day": _t(
+        "Next ten sessions",
+        """
+        **What it is:** an experiment. Every evening the model ranks the KMI-30 stocks by their
+        chance to do better than the middle stock over the next ten sessions.
+
+        **Why it is not a signal:** in the test on 2025 and 2026 the ranking pointed slightly in
+        the right direction, but the five best stocks did not beat the others after trading
+        costs.
+
+        **What happens with it:** the account "Ten-day picks" on the Paper trading page follows
+        it with pretend money. If it starts to work, you will see it there.
         """,
     ),
     "sd_history": _t(
@@ -562,6 +580,9 @@ HELP: dict[str, HelpTopic] = {
         """
         **What it is:** picks which scored predictions the numbers below use: those for
         sessions in the last **30 days**, the last **90 days**, or **all time**.
+
+        **New model** shows only the forecasts of the shared model, which replaced the separate
+        models on 24 December 2026.
 
         **How to use it:** a short window shows how the model is doing lately. A long window
         has more predictions, so its numbers are more reliable and jump around less.

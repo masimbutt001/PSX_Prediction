@@ -346,7 +346,8 @@ class DailyPipelineRunner:
 
         from psx_predictor.predictions.predictor import LivePredictor
 
-        predictor = LivePredictor(storage_paths=self.paths)
+        followed = [s.symbol for s in self.config.get_enabled_stocks()]
+        predictor = LivePredictor(storage_paths=self.paths, symbols=followed)
         count = 0
         for sym in symbols:
             try:
@@ -355,7 +356,13 @@ class DailyPipelineRunner:
             except Exception as exc:
                 logger.warning(f"Could not generate prediction for {sym}: {exc}")
 
-        return f"Generated and registered forward predictions for {count}/{len(symbols)} stocks"
+        msg = f"Generated and registered forward predictions for {count}/{len(symbols)} stocks"
+        if self._target_symbols is None:
+            try:
+                msg += f"; ten-day ranking of {predictor.shared.log_ten_day()} stocks"
+            except Exception as exc:  # an experiment must not fail the day's forecasts
+                logger.warning(f"Could not save the ten-day ranking: {exc}")
+        return msg
 
     def _step_audit_predictions(self, dry_run: bool) -> str:
         """Step 6: Reconcile yesterday's predictions against today's realized returns."""
@@ -421,26 +428,23 @@ class DailyPipelineRunner:
             return None
 
     def _step_retrain_models(self, dry_run: bool) -> str:
-        """Step 8 (weekly): retrain every model family and save them to data/models."""
-        symbols = self._target_symbols or [s.symbol for s in self.config.get_enabled_stocks()]
+        """Step 8 (weekly): train the shared model again and save it for the daily forecasts."""
+        followed = [s.symbol for s in self.config.get_enabled_stocks()]
         if dry_run:
-            return f"[DRY-RUN] Simulated weekly retrain of saved models for {len(symbols)} stocks"
+            return f"[DRY-RUN] Simulated weekly training of the model for {len(followed)} stocks"
 
-        from psx_predictor.models.trainer import ModelTrainer
+        from psx_predictor.models import shared
 
-        trainer = ModelTrainer(storage_paths=self.paths)
-        trained: list[str] = []
-        failed: list[str] = []
-        for sym in symbols:
-            try:
-                trainer.train_and_evaluate(sym, model_type="all", save_models=True)
-                trained.append(sym)
-            except Exception as exc:
-                failed.append(sym)
-                logger.warning(f"Could not retrain models for {sym}: {exc}")
-
-        if not trained:
-            raise RuntimeError(f"Weekly retrain failed for all {len(symbols)} stocks.")
+        shared.prepare_features(self.paths, followed)
+        panel = shared.load_panel(self.paths, followed)
+        rows = 0 if panel.empty else len(shared.NextDayModel().training_rows(panel))
+        if rows < shared.MIN_TRAIN_ROWS:
+            return (
+                f"Not enough history for the shared model yet ({rows} of "
+                f"{shared.MIN_TRAIN_ROWS} stock-days); each stock uses its own model"
+            )
+        models = shared.train(panel, self._local_today())
+        models.save(self.paths)
 
         self._retrain_state_file.parent.mkdir(parents=True, exist_ok=True)
         self._retrain_state_file.write_text(
@@ -448,17 +452,18 @@ class DailyPipelineRunner:
                 {
                     "last_retrain": self._local_today().isoformat(),
                     "trained_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
-                    "symbols_trained": len(trained),
-                    "symbols_failed": failed,
+                    "stocks": models.info.stocks,
+                    "stock_days": models.info.stock_days,
+                    "data_to": models.info.data_to,
                 },
                 indent=2,
             ),
             encoding="utf-8",
         )
-        msg = f"Retrained and saved models for {len(trained)}/{len(symbols)} stocks"
-        if failed:
-            msg += f" (failed: {', '.join(failed)})"
-        return msg
+        return (
+            f"Trained the shared model on {models.info.stock_days:,} stock-days of "
+            f"{models.info.stocks} stocks up to {models.info.data_to}"
+        )
 
     def run_daily_pipeline(
         self,
