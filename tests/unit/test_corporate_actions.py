@@ -116,3 +116,26 @@ def test_updater_records_inferred_split_once(tmp_path: Path) -> None:
     stored = read_parquet(dest)
     assert stored["split_ratio"].iloc[5] == pytest.approx(5.0)
     assert np.allclose(stored["adjusted_close"].iloc[:5], 200.0)
+
+
+@pytest.mark.parametrize("stored_ratio", [1.0, 1.6])
+def test_very_large_dividend_is_not_taken_for_a_split(stored_ratio: float) -> None:
+    df = _prices([27.0, 27.0, 17.0, 17.2, 17.1])
+    df.loc[2, "split_ratio"] = stored_ratio  # guessed before the dividend was known
+    known = pd.DataFrame(
+        [{"ex_date": df["trade_date"][2], "kind": "dividend", "value": 10.0, "basis": "current"}]
+    )
+    out, events = apply_corporate_actions(df, known=known)
+    assert events == []
+    assert out["split_ratio"].tolist() == [1.0] * 5
+    assert out["dividend_amount"][2] == pytest.approx(10.0)
+    assert out["adjusted_close"][0] == pytest.approx(17.0, abs=0.01)
+
+
+def test_large_dividend_record_without_a_matching_gap_stays_ignored() -> None:
+    df = _prices([27.0, 27.0, 26.8, 26.9])
+    known = pd.DataFrame(
+        [{"ex_date": df["trade_date"][2], "kind": "dividend", "value": 10.0, "basis": "traded"}]
+    )
+    out, _ = apply_corporate_actions(df, known=known)
+    assert out["dividend_amount"].sum() == 0
