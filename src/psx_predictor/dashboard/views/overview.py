@@ -22,7 +22,6 @@ STOCK_PAGE = "views/stock.py"
 
 snap = state.snapshot()
 preds = state.predictions()
-macro = state.macro()
 p = palette()
 
 targets = snap["target_date"].dropna()
@@ -34,17 +33,11 @@ page_header("Market overview", subtitle)
 
 # ---- KPI row ----
 cards = []
-if not macro.empty and "kse100_index" in macro.columns:
-    last = macro.iloc[-1]
-    kse_ret = float(last.get("kse100_return_1d", 0.0) or 0.0) * 100.0
-    cards.append(
-        (
-            "KSE-100",
-            f"{float(last['kse100_index']):,.0f}",
-            fmt_pct(kse_ret) + " today",
-            tone_of(kse_ret),
-        )
-    )
+kse = state.macro_move("KSE_100")
+if kse:
+    day, level, moved = kse
+    note = f"{fmt_pct(moved)} on {pd.Timestamp(day):%d %b}"
+    cards.append(("KSE-100", f"{level:,.0f}", note, tone_of(moved)))
 else:
     cards.append(("KSE-100", "—", "No macro data yet", "muted"))
 
@@ -98,12 +91,11 @@ else:
     cards.append(("Hit rate", "—", "No scored predictions yet", "muted"))
     cards.append(("Brier score", "—", "No scored predictions yet", "muted"))
 
-if not macro.empty and "usd_pkr" in macro.columns:
-    last = macro.iloc[-1]
-    fx_ret = float(last.get("usd_pkr_return_1d", 0.0) or 0.0) * 100.0
-    cards.append(
-        ("USD / PKR", f"{float(last['usd_pkr']):.2f}", fmt_pct(fx_ret) + " today", tone_of(-fx_ret))
-    )
+dollar = state.macro_move("USD_PKR")
+if dollar:
+    day, rate, moved = dollar
+    note = f"{fmt_pct(moved)} on {pd.Timestamp(day):%d %b}"
+    cards.append(("USD / PKR", f"{rate:.2f}", note, tone_of(-moved)))
 helps = ["ov_kse100", "ov_signals", "ov_hit_rate", "ov_brier", "ov_usdpkr"][: len(cards)]
 kpi_row(cards, helps)
 

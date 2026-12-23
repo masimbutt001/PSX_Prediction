@@ -1,6 +1,7 @@
 """Tests for the redesigned dashboard's data helpers, figures and page wiring."""
 
 import json
+import os
 from pathlib import Path
 
 import numpy as np
@@ -19,6 +20,7 @@ from psx_predictor.dashboard.components.figures import (
     probability_gauge,
 )
 from psx_predictor.dashboard.components.ui import fmt_pct, tone_of
+from psx_predictor.macro.schemas import MacroIndicatorType
 from psx_predictor.storage.parquet_io import write_parquet_atomic
 from psx_predictor.storage.paths import ensure_directories
 
@@ -302,3 +304,37 @@ def test_indicator_tally_counts_bullish_and_bearish(monkeypatch: pytest.MonkeyPa
     assert data.indicator_tally(pd.DataFrame({"x": [1]})) == (2, 1)
     monkeypatch.setattr(data, "signal_summary", lambda ind: [])
     assert data.indicator_tally(pd.DataFrame()) == (0, 0)
+
+
+def test_macro_move_ignores_repeated_values(tmp_path: Path) -> None:
+    """The daily macro table already has a row for the next session; the move must not use it."""
+    paths = ensure_directories(tmp_path)
+    assert data.macro_move(paths, MacroIndicatorType.KSE_100) is None
+    rows = [("KSE_100", "2026-12-22", 100.0), ("KSE_100", "2026-12-23", 99.0)]
+    raw = pd.DataFrame(rows, columns=["indicator", "observation_date", "value"])
+    write_parquet_atomic(raw, paths["raw_macro"] / "macro_raw.parquet")
+    move = data.macro_move(paths, MacroIndicatorType.KSE_100)
+    assert move is not None and move[:2] == ("2026-12-23", 99.0)
+    assert move[2] == pytest.approx(-1.0)
+
+
+def test_pages_read_the_files_again_after_a_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from psx_predictor.dashboard import state
+
+    monkeypatch.setenv("PSX_DATA_DIR", str(tmp_path))
+    cleared: list[bool] = []
+    monkeypatch.setattr(state, "refresh", lambda: cleared.append(True))
+    monkeypatch.setattr(state, "get_paths", lambda: ensure_directories(tmp_path))
+    seen: dict[str, float] = {}
+    monkeypatch.setattr(state, "_last_run_seen", lambda: seen)
+    log = tmp_path / "pipeline.log"
+    log.write_text("{}\n")
+    state.refresh_after_run()
+    state.refresh_after_run()
+    assert cleared == []
+    os.utime(log, (log.stat().st_atime, log.stat().st_mtime + 60))
+    state.refresh_after_run()
+    state.refresh_after_run()
+    assert cleared == [True]

@@ -13,6 +13,7 @@ import numpy as np
 import pandas as pd
 
 from psx_predictor.config.schema import AppConfig
+from psx_predictor.macro.schemas import MacroIndicatorType
 from psx_predictor.news.classifier import ROUTINE_NOTICES
 from psx_predictor.news.relevance import OTHER
 from psx_predictor.predictions.track_record import fair_calls, scoreboard, scored_calls
@@ -431,6 +432,29 @@ def load_macro(paths: dict[str, Path]) -> pd.DataFrame:
     if df.empty or "session_date" not in df.columns:
         return df
     return df.sort_values("session_date").reset_index(drop=True)
+
+
+def macro_move(
+    paths: dict[str, Path], indicator: MacroIndicatorType
+) -> Optional[tuple[str, float, float]]:
+    """(day, value, change in percent) of the newest observation of a market series.
+
+    The daily macro table repeats the last known value on sessions that are still to come,
+    so the change is worked out from the observations themselves.
+    """
+    f = paths["raw_macro"] / "macro_raw.parquet"
+    if not f.exists():
+        return None
+    try:
+        raw = read_parquet(f)
+    except Exception:
+        return None
+    rows = raw[raw["indicator"] == indicator.value].sort_values("observation_date")
+    rows = rows.drop_duplicates("observation_date", keep="last")
+    if len(rows) < 2:
+        return None
+    before, last = (float(v) for v in rows["value"].tail(2))
+    return str(rows["observation_date"].iloc[-1])[:10], last, (last / before - 1.0) * 100.0
 
 
 def sector_moves(snapshot: pd.DataFrame) -> pd.DataFrame:

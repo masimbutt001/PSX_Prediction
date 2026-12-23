@@ -113,6 +113,7 @@ def main() -> None:
     inject_css()
     inject_speech()
     nav = st.navigation(build_pages(), position="top")
+    state.refresh_after_run()
     render_header()
     job_panel()
     nav.run()

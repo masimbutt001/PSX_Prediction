@@ -13,6 +13,7 @@ from psx_predictor.companies import events
 from psx_predictor.companies.figures import compared, load_figures, parse_figures, save_figures
 from psx_predictor.companies.notices import load_notices
 from psx_predictor.companies.results import (
+    change_text,
     describe,
     notice_period,
     result_notes,
@@ -71,6 +72,16 @@ def test_a_loss_in_brackets_is_negative() -> None:
     assert figures.loc[2027, "eps"] == -1.25
     first_2026 = figures.loc[2026].query("quarter == 1").iloc[0]
     assert pd.isna(first_2026["eps"]) and first_2026["profit"] == 38_304_846
+
+
+def test_an_empty_sales_row_gives_way_to_total_income() -> None:
+    table = (
+        "<table><tr><th></th><th>Q3 2026</th></tr><tr><td>Sales</td><td></td></tr>"
+        "<tr><td>Total Income</td><td>3,536,542</td></tr><tr><td>EPS</td><td>2.86</td></tr></table>"
+    )
+    row = parse_figures(f'<div id="financials">{table}</div>', "ENGROH").iloc[0]
+    assert (row["sales"], row["eps"]) == (3_536_542, 2.86)
+    assert pd.isna(row["profit"])  # some pages have no profit row at all
 
 
 def test_saved_figures_keep_the_first_day_and_take_corrections(paths: dict[str, Path]) -> None:
@@ -147,6 +158,23 @@ def test_describe(eps: float, before: float | None, label: str, part: str) -> No
     assert -1 <= note.score <= 1
 
 
+@pytest.mark.parametrize(
+    ("eps", "before", "shown"),
+    [
+        (13.6, 8.91, "+53%"),
+        (174.89, 13.62, "12.8 times"),
+        (2.34, -0.11, "was a loss"),
+        (-1.0, 2.0, "now a loss"),
+        (-1.0, -2.0, "smaller loss"),
+        (-3.0, -2.0, "larger loss"),
+        (1.0, None, "—"),
+        (1.0, 0.0, "—"),
+    ],
+)
+def test_change_text(eps: float, before: float | None, shown: str) -> None:
+    assert change_text(eps, before) == shown
+
+
 def test_results_table_and_notes(paths: dict[str, Path]) -> None:
     save_figures(paths, parse_figures(OGDC_PAGE, "OGDC"), TODAY)
     _save_notices(
@@ -162,7 +190,7 @@ def test_results_table_and_notes(paths: dict[str, Path]) -> None:
     row = table.iloc[0]
     assert row["announced"] == dt.date(2026, 10, 30)
     assert row["period_end"] == dt.date(2026, 9, 30)
-    assert row["score_change"] == pytest.approx(52.6, abs=0.1)
+    assert row["change"] == "+53%"
     notes = result_notes(figures, notices, TODAY)
     assert set(notes) == {"n0", "n1"}
     assert "the year to 30 Jun 2026, 43% more" in notes["n1"].text

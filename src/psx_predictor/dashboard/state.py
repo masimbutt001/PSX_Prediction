@@ -11,6 +11,7 @@ from psx_predictor.backtesting.universe import TestUniverse, load_test_universe
 from psx_predictor.config.loader import load_config
 from psx_predictor.config.schema import AppConfig
 from psx_predictor.dashboard import data
+from psx_predictor.macro.schemas import MacroIndicatorType
 from psx_predictor.news.calendar import PKT_TZ
 from psx_predictor.storage.paths import get_storage_paths
 
@@ -156,6 +157,12 @@ def news(symbol: Optional[str] = None, limit: int = 20) -> pd.DataFrame:
 @st.cache_data(ttl=CACHE_TTL_SECONDS, show_spinner=False)
 def macro() -> pd.DataFrame:
     return data.load_macro(get_paths())
+
+
+@st.cache_data(ttl=CACHE_TTL_SECONDS, show_spinner=False)
+def macro_move(indicator: str) -> Optional[tuple[str, float, float]]:
+    """(day, value, change in percent) of the newest KSE_100 or USD_PKR observation."""
+    return data.macro_move(get_paths(), MacroIndicatorType(indicator))
 
 
 @st.cache_data(ttl=CACHE_TTL_SECONDS, show_spinner=False)
@@ -343,6 +350,21 @@ def past_payouts() -> pd.DataFrame:
             days = pd.to_datetime(frame["trade_date"]).dt.strftime("%Y-%m-%d")
             closes[sym] = pd.Series(frame["close"].to_numpy(dtype=float), index=days)
     return past(get_paths(), _followed_and_owned(), today(), closes)
+
+
+@st.cache_resource(show_spinner=False)
+def _last_run_seen() -> dict[str, float]:
+    return {}
+
+
+def refresh_after_run() -> None:
+    """Read the files again once a daily run has finished, instead of after five minutes."""
+    log = get_paths()["root"] / "pipeline.log"
+    finished = log.stat().st_mtime if log.exists() else 0.0
+    seen = _last_run_seen()
+    if seen.setdefault("at", finished) != finished:
+        seen["at"] = finished
+        refresh()
 
 
 def refresh() -> None:

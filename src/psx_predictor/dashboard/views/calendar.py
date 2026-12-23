@@ -27,8 +27,7 @@ chosen = own if choice == OWN else followed
 
 
 def _day(value: object) -> str:
-    day = pd.Timestamp(str(value))
-    return f"{day:%a %d %b %Y}"
+    return f"{pd.Timestamp(str(value)):%a %d %b}"
 
 
 def _colour(v: object) -> str:
@@ -86,12 +85,15 @@ with st.container(border=True):
                 ],
                 "EPS": results["eps"],
                 "Before": results["eps_before"],
-                "Change": results["score_change"],
+                "Change": results["change"],
                 "Sales": results["sales_change"] * 100,
             }
         )
         st.dataframe(
-            view.style.map(_colour, subset=["Change", "Sales"]),
+            view.style.map(_colour, subset=["Sales"]).apply(
+                lambda column: [_colour(float(score)) for score in results["score"]],
+                subset=["Change"],
+            ),
             hide_index=True,
             width="stretch",
             row_height=36,
@@ -99,7 +101,6 @@ with st.container(border=True):
                 "Stock": st.column_config.TextColumn(width="small", pinned=True),
                 "EPS": st.column_config.NumberColumn("Earned per share (Rs)", format="%.2f"),
                 "Before": st.column_config.NumberColumn("A year before (Rs)", format="%.2f"),
-                "Change": st.column_config.NumberColumn("Change", format="%+.0f%%"),
                 "Sales": st.column_config.NumberColumn("Sales change", format="%+.0f%%"),
             },
         )

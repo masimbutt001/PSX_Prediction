@@ -105,8 +105,8 @@ HELP: dict[str, HelpTopic] = {
         improvement first.
 
         **How to read it:** the change compares the earnings per share with the same period one
-        year before. When a loss was made a year before, the change is measured against the size
-        of that loss, so it can look very large.
+        year before. From three times as much on, it says how many times. When one of the two
+        periods was a loss there is no fair percentage, so it says that in words.
 
         **Careful:** the market often expects a result already. A good number does not mean that
         the price will rise, and this table is not used by the forecast.
