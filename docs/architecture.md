@@ -79,7 +79,7 @@ The PSX Stock Market Prediction Platform is a local-first, modular research and 
    - Walk-forward chronological splits are strictly enforced across all training pipelines.
 
 4. **PSX Microstructure Fidelity:**
-   - **Circuit Breaker Tracking:** Daily limit up / limit down (±7.5% or 1 PKR) prevents unrealistic fill assumptions in backtesting.
+   - **Circuit Breaker Tracking:** Daily limit up / limit down (±10% since 22 July 2024, ±7.5% before 27 May 2024, or Re 1 if larger; see `price_limits.py`) prevents unrealistic fill assumptions in backtesting.
    - **Ex-Dividend / Corporate Actions:** High dividend yields in PSX require tracking both unadjusted and dividend/split-adjusted prices.
    - **Friday Session Split:** Explicit calendar accounting for Friday's prayer break (09:15–12:00 and 14:30–16:30 PKT).
 

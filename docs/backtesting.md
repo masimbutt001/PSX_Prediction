@@ -9,14 +9,14 @@ The backtesting engine simulates realistic market execution for model-generated 
 ## 2. PSX Market Microstructure Constraints
 
 ### 2.1 Circuit Breakers & Lock Limits
-The Pakistan Stock Exchange enforces a daily price fluctuation limit (typically $\pm 7.5\%$ or 1 PKR, whichever is higher, from the previous closing price).
+The Pakistan Stock Exchange enforces a daily price fluctuation limit ($\pm 10\%$ since 22 July 2024, $\pm 7.5\%$ until 24 May 2024 and raised in 0.5 point steps in between, or 1 PKR, whichever is higher, from the previous closing price).
 
 - **Upper Lock (Limit Up):**
-  If a stock reaches $+7.5\%$, sellers disappear, and buy orders queue up with zero or negligible fill rates.
+  If a stock closes at its upper limit, sellers disappear, and buy orders queue up with zero or negligible fill rates.
   *Rule:* The backtester **strictly prohibits executing buy orders** at the close of an upper lock session.
   
 - **Lower Lock (Limit Down):**
-  If a stock reaches $-7.5\%$, buyers disappear.
+  If a stock closes at its lower limit, buyers disappear.
   *Rule:* The backtester **strictly prohibits executing sell orders** at the close of a lower lock session.
 
 ### 2.2 Realistic Transaction Friction & Taxes

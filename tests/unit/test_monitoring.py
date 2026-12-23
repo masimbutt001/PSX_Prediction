@@ -9,6 +9,7 @@ import pytest
 from typer.testing import CliRunner
 
 from psx_predictor.cli.main import app as cli_app
+from psx_predictor.models.split import SCALE_FREE_FEATURES
 from psx_predictor.monitoring.calibration import (
     CalibrationStatus,
     CalibrationTracker,
@@ -27,6 +28,7 @@ from psx_predictor.monitoring.health import (
     SystemHealthMonitor,
 )
 from psx_predictor.storage.parquet_io import write_parquet_atomic
+from psx_predictor.storage.paths import ensure_directories
 
 
 def test_brier_score_computation_exact() -> None:
@@ -188,6 +190,53 @@ def test_feature_drift_detector_dataframe() -> None:
     assert summary.feature_results["rsi_14"].status == DriftStatus.STABLE
 
 
+def _feature_history(paths: dict[str, Path], symbol: str, last_shift: float) -> None:
+    """Technical features of one stock whose last 60 sessions moved by ``last_shift``."""
+    rng = np.random.default_rng(3)
+    n = 1000
+    frame = {"trade_date": pd.bdate_range("2022-01-03", periods=n).date}
+    for col in SCALE_FREE_FEATURES[:20]:
+        values = rng.normal(0.0, 1.0, n)
+        values[-60:] += last_shift
+        frame[col] = values
+    # A trending moving average always looks shifted; it must not count.
+    frame["sma_200"] = np.linspace(100.0, 400.0, n)
+    write_parquet_atomic(
+        pd.DataFrame(frame), paths["features_technical"] / f"{symbol}_tech_features.parquet"
+    )
+
+
+def test_symbol_drift_reads_the_real_files_and_judges_against_the_past(tmp_path: Path) -> None:
+    paths = ensure_directories(tmp_path)
+    _feature_history(paths, "OGDC", last_shift=0.0)
+    _feature_history(paths, "PPL", last_shift=3.0)
+    detector = FeatureDriftDetector(storage_paths=paths)
+
+    calm = detector.evaluate_symbol_drift("OGDC")
+    assert calm.overall_status in (DriftStatus.STABLE, DriftStatus.WARNING)
+    assert calm.total_features == 20 and "sma_200" not in calm.feature_results
+
+    changed = detector.evaluate_symbol_drift("PPL")
+    assert changed.overall_status == DriftStatus.ALERT and changed.alert_features == 20
+
+    missing = detector.evaluate_symbol_drift("SYS")
+    assert missing.overall_status == DriftStatus.NOT_CHECKED and "SYS" in missing.note
+
+    health = SystemHealthMonitor(storage_paths=paths).check_drift(["OGDC", "PPL", "SYS"])
+    assert health.symbols_alerting == ["PPL"] and health.symbols_not_checked == ["SYS"]
+    assert health.status == HealthStatus.CRITICAL
+
+
+def test_short_feature_history_is_not_called_stable(tmp_path: Path) -> None:
+    paths = ensure_directories(tmp_path)
+    frame = pd.DataFrame(
+        {"trade_date": pd.bdate_range("2026-01-01", periods=100).date, "rsi_14": 50.0}
+    )
+    write_parquet_atomic(frame, paths["features_combined"] / "OGDC_combined.parquet")
+    summary = FeatureDriftDetector(storage_paths=paths).evaluate_symbol_drift("OGDC")
+    assert summary.overall_status == DriftStatus.NOT_CHECKED
+
+
 def test_data_feed_health_fresh_and_stale(tmp_path: Path) -> None:
     """Verify SystemHealthMonitor discriminates between fresh and stale price feeds."""
     paths = {
@@ -255,4 +304,4 @@ def test_cli_health_drift_no_features() -> None:
     runner = CliRunner()
     result = runner.invoke(cli_app, ["health", "drift", "--symbol", "NONEXISTENT"])
     assert result.exit_code == 0
-    assert "No multi-modal or technical features found" in result.output
+    assert "Not checked" in result.output

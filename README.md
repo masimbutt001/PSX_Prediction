@@ -8,7 +8,7 @@
 
 An institutional-grade, end-to-end quantitative analytics, machine learning, and automated predictive modeling platform designed specifically for the **Pakistan Stock Exchange (PSX)**.
 
-The platform explicitly incorporates local market microstructures (circuit breaker locks at $\pm7.5\%$, Friday split prayer sessions, high-dividend corporate actions, and transaction friction), combining historical price action, multi-modal feature engineering, FinBERT financial sentiment NLP, macroeconomic indicator synchronization, and a stacked meta-learner ensemble.
+The platform explicitly incorporates local market microstructures (daily price limits of $\pm10\%$, Friday split prayer sessions, high-dividend corporate actions, and transaction friction), combining historical price action, multi-modal feature engineering, FinBERT financial sentiment NLP, macroeconomic indicator synchronization, and a stacked meta-learner ensemble.
 
 ---
 
@@ -38,7 +38,7 @@ The platform explicitly incorporates local market microstructures (circuit break
 
 ## Key Architecture Highlights
 
-- **PSX Microstructure Fidelity:** Explicit enforcement of $\pm7.5\%$ statutory circuit breaker price bands, high-dividend cash/bonus adjustments, realistic Pakistani broker commission structures (0.15% fee/commission model with regulatory turnover levies), and Friday split session timings.
+- **PSX Microstructure Fidelity:** Daily price limits as they applied on each date ($\pm7.5\%$ until May 2024, raised in steps to $\pm10\%$ by 22 July 2024, or Re 1 if larger), high-dividend cash/bonus adjustments, realistic Pakistani broker commission structures (0.15% fee/commission model with regulatory turnover levies), and Friday split session timings.
 - **Local-First Analytical Engine:** High-performance columnar storage using Apache Parquet with atomic write swaps and in-process DuckDB analytical SQL execution.
 - **Zero Look-Ahead Bias:** Strict point-in-time chronological joins for all technical, news sentiment, and macroeconomic variables.
 - **Multi-Modal Feature Fusion:** Dynamic point-in-time fusion of 25+ technical indicators, FinBERT NLP sentiment scores, corporate announcement categories, USD/PKR exchange rates, SBP policy rates, KIBOR, and Brent crude oil.

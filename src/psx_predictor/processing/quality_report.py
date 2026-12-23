@@ -88,8 +88,8 @@ class SymbolQualityReport:
         table.add_row("Trading Span", f"{self.start_date} to {self.end_date}")
         table.add_row("Coverage Ratio", f"{self.coverage_ratio:.1%}")
         table.add_row("Detected Gaps (> 4 days)", str(len(self.gaps)))
-        table.add_row("Upper Lock Sessions (+7.5%)", str(self.upper_locks))
-        table.add_row("Lower Lock Sessions (-7.5%)", str(self.lower_locks))
+        table.add_row("Upper Lock Sessions (at the limit)", str(self.upper_locks))
+        table.add_row("Lower Lock Sessions (at the limit)", str(self.lower_locks))
         table.add_row(
             "Dividend Distributions", f"{self.dividend_events} (PKR {self.total_dividends:.2f})"
         )

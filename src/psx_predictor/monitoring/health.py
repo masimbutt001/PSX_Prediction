@@ -86,6 +86,7 @@ class DriftHealthSummary:
     top_drifting_features: list[dict[str, Any]]
     retraining_recommended: bool
     status: HealthStatus
+    symbols_not_checked: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         """Convert drift summary to serializable dictionary."""
@@ -96,6 +97,7 @@ class DriftHealthSummary:
             "top_drifting_features": self.top_drifting_features,
             "retraining_recommended": self.retraining_recommended,
             "status": self.status.value,
+            "symbols_not_checked": self.symbols_not_checked,
         }
 
 
@@ -252,22 +254,26 @@ class SystemHealthMonitor:
         )
 
     def check_drift(self, symbols: Optional[list[str]] = None) -> DriftHealthSummary:
-        """Evaluate Population Stability Index across multi-modal feature matrices."""
+        """Check whether the stocks' indicators are behaving unusually.
+
+        A few stocks are always unusual, so the overall status looks at how many there are.
+        """
         target_symbols = symbols or [s.symbol for s in self.config.get_enabled_stocks()]
 
         alerting_symbols: list[str] = []
         warning_symbols: list[str] = []
+        not_checked: list[str] = []
         all_top_features: list[dict[str, Any]] = []
-        retraining_flag = False
 
         evaluated_count = 0
         for sym in target_symbols:
             drift_summary = self.drift_detector.evaluate_symbol_drift(sym)
-            if drift_summary.total_features > 0:
+            if drift_summary.overall_status == DriftStatus.NOT_CHECKED:
+                not_checked.append(sym)
+            else:
                 evaluated_count += 1
                 if drift_summary.overall_status == DriftStatus.ALERT:
                     alerting_symbols.append(sym)
-                    retraining_flag = True
                 elif drift_summary.overall_status == DriftStatus.WARNING:
                     warning_symbols.append(sym)
 
@@ -284,9 +290,10 @@ class SystemHealthMonitor:
         # Sort top drifting across universe
         all_top_features = sorted(all_top_features, key=lambda x: x["psi"], reverse=True)[:5]
 
-        if alerting_symbols:
+        alert_share = len(alerting_symbols) / evaluated_count if evaluated_count else 0.0
+        if alert_share >= 0.5:
             status = HealthStatus.CRITICAL
-        elif warning_symbols:
+        elif alert_share >= 0.2 or len(not_checked) > evaluated_count:
             status = HealthStatus.DEGRADED
         else:
             status = HealthStatus.HEALTHY
@@ -296,8 +303,9 @@ class SystemHealthMonitor:
             symbols_alerting=alerting_symbols,
             symbols_warning=warning_symbols,
             top_drifting_features=all_top_features,
-            retraining_recommended=retraining_flag,
+            retraining_recommended=alert_share >= 0.2,
             status=status,
+            symbols_not_checked=not_checked,
         )
 
     def run_health_check(self, symbols: Optional[list[str]] = None) -> SystemHealthReport:
@@ -327,8 +335,14 @@ class SystemHealthMonitor:
         if drift.retraining_recommended:
             alert_str = ", ".join(drift.symbols_alerting[:3])
             recommendations.append(
-                f"Significant feature drift detected on {len(drift.symbols_alerting)} symbols "
-                f"({alert_str}). Run 'psx train' to update model weights."
+                f"{len(drift.symbols_alerting)} of {drift.symbols_evaluated} stocks "
+                f"({alert_str}, ...) are behaving unlike their past year. Trust the forecasts "
+                "less until this settles, and check them with 'psx health drift'."
+            )
+        if drift.symbols_not_checked:
+            recommendations.append(
+                f"Drift not checked for {len(drift.symbols_not_checked)} stocks without enough "
+                "feature history. Run 'psx features merge'."
             )
         if not recommendations:
             recommendations.append("All systems operational. No remediation required.")

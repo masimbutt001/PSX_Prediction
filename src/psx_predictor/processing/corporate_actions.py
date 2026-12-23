@@ -21,6 +21,8 @@ from typing import Any, Optional
 import numpy as np
 import pandas as pd
 
+from psx_predictor.price_limits import mark_price_locks
+
 MAX_SESSION_GAP = 0.30
 # Usual PSX split and bonus ratios (shares after / shares before). A detected ratio
 # snaps to the nearest one within SNAP_TOLERANCE; the gap also holds that session's
@@ -251,11 +253,13 @@ def apply_corporate_actions(
        from `processing.known_actions`) are pinned to their price gaps.
     2. Remaining opening gaps beyond what PSX allows are inferred as splits.
     3. Recorded cash dividends set `dividend_amount`.
+    4. Sessions that closed at the daily price limit are marked again from the raw prices.
 
-    Raw open/high/low/close stay as traded; only `split_ratio`, `dividend_amount` and
-    `adjusted_close` change. Safe to run repeatedly: nothing is applied twice. Returns
-    the frame and the splits newly set as (trade_date, ratio). The number of dividends
-    changed and any notes are in ``df.attrs["dividends_set"]`` / ``df.attrs["action_notes"]``.
+    Raw open/high/low/close stay as traded; only `split_ratio`, `dividend_amount`,
+    `adjusted_close` and the lock flags change. Safe to run repeatedly: nothing is applied
+    twice. Returns the frame and the splits newly set as (trade_date, ratio). The number of
+    dividends changed and any notes are in ``df.attrs["dividends_set"]`` and
+    ``df.attrs["action_notes"]``.
     """
     from psx_predictor.processing.pipeline import compute_continuous_adjusted_close
 
@@ -284,6 +288,8 @@ def apply_corporate_actions(
         work["adjusted_close"] = compute_continuous_adjusted_close(work)
     elif "adjusted_close" not in work.columns:
         work["adjusted_close"] = work["close"]
+    if "trade_date" in work.columns:
+        work = mark_price_locks(work)
     work.attrs["dividends_set"] = div_changes
     work.attrs["action_notes"] = notes
     return work, events

@@ -9,6 +9,7 @@ import pandas as pd
 from loguru import logger
 
 from psx_predictor.config.loader import load_config
+from psx_predictor.price_limits import mark_price_locks
 from psx_predictor.storage.paths import get_storage_paths
 from psx_predictor.storage.schemas import PriceDatasetValidator
 
@@ -34,50 +35,8 @@ class EmptyResponseError(CollectorError):
 
 
 def calculate_circuit_locks(df: pd.DataFrame) -> pd.DataFrame:
-    """Compute PSX circuit breaker upper and lower price locks.
-
-    On the Pakistan Stock Exchange, stocks have a daily circuit limit of +/-7.5%
-    (or 1 PKR, whichever is higher). A stock is considered 'locked' when it moves
-    by the limit threshold and trades virtually flat across High, Low, and Close.
-
-    Args:
-        df: DataFrame sorted chronologically with columns 'close', 'high', 'low'.
-
-    Returns:
-        DataFrame with 'is_upper_lock' and 'is_lower_lock' boolean columns populated.
-    """
-    if df.empty or "close" not in df.columns:
-        return df
-
-    out = df.copy()
-    if "is_upper_lock" not in out.columns:
-        out["is_upper_lock"] = False
-    if "is_lower_lock" not in out.columns:
-        out["is_lower_lock"] = False
-
-    if len(out) < 2:
-        return out
-
-    # Calculate previous session close
-    prev_close = out["close"].shift(1)
-
-    # 7.4% threshold accounts for rounding and tick sizes near 7.5%
-    pct_change = (out["close"] - prev_close) / prev_close
-    abs_change = out["close"] - prev_close
-
-    eps = 1e-4
-    is_flat_range = (out["high"] - out["low"]).abs() < (out["close"] * 0.005 + eps)
-
-    upper_lock_pct = (pct_change >= 0.074) & is_flat_range
-    upper_lock_pkr = (abs_change >= 0.99) & is_flat_range & (out["close"] <= 15.0)
-
-    lower_lock_pct = (pct_change <= -0.074) & is_flat_range
-    lower_lock_pkr = (abs_change <= -0.99) & is_flat_range & (out["close"] <= 15.0)
-
-    out["is_upper_lock"] = (upper_lock_pct | upper_lock_pkr).fillna(False).astype(bool)
-    out["is_lower_lock"] = (lower_lock_pct | lower_lock_pkr).fillna(False).astype(bool)
-
-    return out
+    """Set `is_upper_lock` / `is_lower_lock`; see `psx_predictor.price_limits`."""
+    return mark_price_locks(df)
 
 
 class BaseCollector(ABC):

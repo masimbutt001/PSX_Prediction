@@ -280,13 +280,26 @@ def test_no_entry_inside_blackout_or_market_downtrend(monkeypatch: pytest.Monkey
     assert res2.trades == []
 
 
-def test_upper_lock_blocks_the_entry(monkeypatch: pytest.MonkeyPatch) -> None:
-    df = _scripted_trade([(182.0, 183.0, 181.0, 182.0)])
-    df["is_upper_lock"] = False
-    df.loc[len(df) - 1, "is_upper_lock"] = True
+def _limit_day(df: pd.DataFrame, opened_at_limit: bool) -> pd.DataFrame:
+    """Make the last session close at its upper limit (7.5% on the 2022 test dates)."""
+    limit = round(float(df["close"].iloc[-2]) * 1.075, 2)
+    start = limit if opened_at_limit else float(df["close"].iloc[-2])
+    df.loc[len(df) - 1, ["open", "high", "low", "close"]] = [start, limit, start, limit]
+    return df
+
+
+def test_upper_lock_blocks_the_entry_only_at_the_limit_price(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    df = _limit_day(_scripted_trade([(182.0, 183.0, 181.0, 182.0)]), opened_at_limit=True)
     _force_entry_on(df, len(df) - 2, monkeypatch)
     res = run_swing_backtest(df, "TEST")
     assert res.trades == [] and res.simulation.rejections
+
+    # Opened well under the limit: the order at the open was filled.
+    df = _limit_day(_scripted_trade([(182.0, 183.0, 181.0, 182.0)]), opened_at_limit=False)
+    res = run_swing_backtest(df, "TEST")
+    assert len(res.trades) == 1 and not res.simulation.rejections
 
 
 def test_benchmark_and_strategy_cover_the_same_sessions() -> None:

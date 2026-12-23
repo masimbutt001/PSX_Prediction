@@ -504,12 +504,15 @@ def run_swing_backtest(
     for i, row in df.iterrows():
         day = row["trade_date"]
         o, h, lo, c = (float(row[k]) for k in ("open", "high", "low", "close"))
-        upper_lock = bool(row.get("is_upper_lock", False))
+        # A session that closed at its limit blocks an order only at the limit price
+        # itself: one that opened away from the limit still traded at the open.
+        upper_lock = bool(row.get("is_upper_lock", False)) and o >= c * 0.999
         lower_lock = bool(row.get("is_lower_lock", False))
+        sell_locked = lower_lock and o <= c * 1.001
 
         # --- Orders decided on yesterday's close fill at today's open ---
         if pending_exit and trade is not None:
-            if lower_lock:
+            if sell_locked:
                 rejections.append(
                     {
                         "date": day,
@@ -580,7 +583,7 @@ def run_swing_backtest(
         if trade is not None and i > entry_index:
             stop = trade.stop_price
             if lo <= stop:
-                if lower_lock:
+                if lower_lock and min(o, stop) <= c * 1.001:
                     rejections.append(
                         {
                             "date": day,

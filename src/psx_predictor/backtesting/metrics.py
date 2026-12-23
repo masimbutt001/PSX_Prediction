@@ -261,8 +261,8 @@ def display_backtest_report(
     c.print(
         Panel(
             "[dim]Execution Rules: Orders executed at market close. "
-            "Upper circuit lock (+7.5%) strictly prevents buy entries. "
-            "Lower circuit lock (-7.5%) strictly prevents sell exits.[/dim]",
+            "A stock locked at its upper price limit cannot be bought. "
+            "A stock locked at its lower price limit cannot be sold.[/dim]",
             border_style="dim",
         )
     )
