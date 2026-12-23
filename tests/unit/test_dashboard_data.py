@@ -192,6 +192,8 @@ def test_navigation_pages_exist() -> None:
         "research.py",
         "requests.py",
         "pipeline.py",
+        "portfolio.py",
+        "paper.py",
     }
     assert files <= {p.name for p in VIEWS_DIR.glob("*.py")}
     assert len(build_pages()) == len(files)
@@ -202,7 +204,16 @@ APP_FILE = VIEWS_DIR.parent / "app.py"
 
 @pytest.mark.parametrize(
     "page",
-    ["overview.py", "stock.py", "performance.py", "research.py", "requests.py", "pipeline.py"],
+    [
+        "overview.py",
+        "stock.py",
+        "portfolio.py",
+        "performance.py",
+        "paper.py",
+        "research.py",
+        "requests.py",
+        "pipeline.py",
+    ],
 )
 def test_pages_render_without_errors(
     tmp_path: Path, preds: pd.DataFrame, monkeypatch: pytest.MonkeyPatch, page: str

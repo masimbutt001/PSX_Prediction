@@ -32,7 +32,13 @@ def build_pages() -> list["st.Page"]:
         ),
         st.Page(STOCK_PAGE, title="Stocks", icon=":material/candlestick_chart:"),
         st.Page(
+            str(PAGES_DIR / "portfolio.py"), title="My portfolio", icon=":material/wallet:"
+        ),
+        st.Page(
             str(PAGES_DIR / "performance.py"), title="Performance", icon=":material/query_stats:"
+        ),
+        st.Page(
+            str(PAGES_DIR / "paper.py"), title="Paper trading", icon=":material/receipt_long:"
         ),
         st.Page(str(PAGES_DIR / "quant.py"), title="Quant lab", icon=":material/science:"),
         st.Page(str(PAGES_DIR / "research.py"), title="Research", icon=":material/menu_book:"),

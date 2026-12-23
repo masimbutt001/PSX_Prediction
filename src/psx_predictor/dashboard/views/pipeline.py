@@ -83,7 +83,7 @@ with left:
                 "run_pipeline",
                 key="pl_run_all",
                 primary=True,
-                help="All 6 steps, continuing past a failed step",
+                help="All steps, continuing past a failed step",
                 width="stretch",
             )
         with r2:

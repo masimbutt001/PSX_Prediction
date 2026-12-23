@@ -137,6 +137,8 @@ class SwingBacktestResult:
     benchmark_metrics: BacktestMetrics
     exposure: float  # share of sessions with an open position
     notes: list[str] = field(default_factory=list)
+    # Whether the rules want to own the stock at the next session's open.
+    holds_next: bool = False
 
     @property
     def avg_r(self) -> float:
@@ -494,7 +496,7 @@ def run_swing_backtest(
         )
 
     def close_trade(day: Any, reason: str, i: int) -> None:
-        nonlocal trade
+        nonlocal trade, pending_exit
         assert trade is not None
         trade.exit_date = day
         trade.exit_reason = reason
@@ -505,6 +507,7 @@ def run_swing_backtest(
         trade.sessions_held = i - entry_index
         swing_trades.append(trade)
         trade = None
+        pending_exit = None
 
     entry_index = 0
     for i, row in df.iterrows():
@@ -530,7 +533,6 @@ def run_swing_backtest(
             else:
                 sell(day, shares, o, pending_exit)
                 close_trade(day, pending_exit, i)
-                pending_exit = None
         elif pending_entry and trade is None:
             prev = df.iloc[i - 1]
             atr = float(prev["atr_14"])
@@ -641,7 +643,7 @@ def run_swing_backtest(
                 and trade.partial_taken
             ):
                 pending_exit = "Supertrend flipped down"
-        elif bool(sig.at[i, "entry"]) and i + 1 < len(df):
+        elif bool(sig.at[i, "entry"]):
             allowed = bool(member[i]) and not _in_windows(day, windows)
             if use_market and market_filter is not None:
                 ok = market_filter.get(day)
@@ -665,6 +667,7 @@ def run_swing_backtest(
             }
         )
 
+    holds_next = pending_entry if trade is None else pending_exit is None
     if trade is not None:
         notes.append(f"One trade still open at the end (entered {trade.entry_date}).")
 
@@ -714,4 +717,5 @@ def run_swing_backtest(
         benchmark_metrics=calculate_backtest_metrics(bench, risk_free_rate=risk_free_rate),
         exposure=in_market / len(df) if len(df) else 0.0,
         notes=notes,
+        holds_next=holds_next,
     )

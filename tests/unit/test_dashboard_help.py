@@ -1,5 +1,6 @@
 """Tests for the explanation popups: every (?) button has text and the text reads aloud."""
 
+import datetime
 import json
 import re
 import shutil
@@ -11,6 +12,7 @@ import pytest
 
 from psx_predictor.dashboard.components.help import listen_bar
 from psx_predictor.dashboard.help_text import HELP, speech_text
+from psx_predictor.paper.accounts import update_paper
 from psx_predictor.storage.parquet_io import write_parquet_atomic
 from psx_predictor.storage.paths import ensure_directories
 
@@ -23,7 +25,7 @@ FIXTURE = ROOT / "tests" / "fixtures" / "research" / "OGDC_2026-11-20.json"
 CALL = re.compile(
     r"(?:help_button|helped)\(\s*\"(\w+)\"|(?:section_title|inline_help)\([^;]*?,\s*\"(\w+)\""
 )
-KEY_LIST = re.compile(r"\[\s*(?:\"(?:ov|pf|bt|pl|sd|rs|hdr)_\w+\",?\s*)+\]")
+KEY_LIST = re.compile(r"\[\s*(?:\"(?:ov|pf|bt|pl|sd|rs|hdr|my|pt)_\w+\",?\s*)+\]")
 KEY = re.compile(r"\"(\w+)\"")
 
 
@@ -85,7 +87,16 @@ def _prices(n: int = 260) -> pd.DataFrame:
 
 
 @pytest.mark.parametrize(
-    "page", ["stock.py", "research.py", "requests.py", "performance.py", "quant.py"]
+    "page",
+    [
+        "stock.py",
+        "research.py",
+        "requests.py",
+        "performance.py",
+        "quant.py",
+        "portfolio.py",
+        "paper.py",
+    ],
 )
 def test_pages_with_data_render_their_help(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, page: str
@@ -117,6 +128,12 @@ def test_pages_with_data_render_their_help(
     write_parquet_atomic(pd.DataFrame([pred]), paths["predictions"] / "predictions.parquet")
     (tmp_path / "research").mkdir(exist_ok=True)
     shutil.copy(FIXTURE, tmp_path / "research" / FIXTURE.name)
+    (tmp_path / "portfolio").mkdir()
+    (tmp_path / "portfolio" / "holdings.csv").write_text(
+        "symbol,shares,buy_price,buy_date,saved_on\nOGDC,100,95.5,2026-08-03,2026-11-20\n"
+    )
+    after_close = datetime.datetime(2026, 11, 20, 14, 0, tzinfo=datetime.timezone.utc)
+    update_paper(paths, ["OGDC"], now=after_close)
     monkeypatch.setenv("PSX_DATA_DIR", str(tmp_path))
 
     at = AppTest.from_file(str(DASH / "app.py"), default_timeout=120)
