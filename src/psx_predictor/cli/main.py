@@ -14,6 +14,7 @@ from rich.table import Table
 
 from psx_predictor import __version__
 from psx_predictor.cli.flows import flows_app
+from psx_predictor.cli.kmi30 import kmi30_cmd
 from psx_predictor.cli.quant import quant_app
 from psx_predictor.cli.smart_money import smart_money_app
 from psx_predictor.config.loader import load_config
@@ -806,6 +807,9 @@ def data_corporate_actions(
     console.print(table)
 
 
+data_app.command("kmi30")(kmi30_cmd)
+
+
 @features_app.command("build")
 def features_build(
     symbols: Annotated[
@@ -1306,6 +1310,7 @@ def _swing_backtest_cli(
         market_uptrend,
         run_swing_backtest,
     )
+    from psx_predictor.backtesting.universe import TestUniverse, load_test_universe
 
     cfg = load_config()
     paths = get_storage_paths(cfg.settings.data_dir)
@@ -1346,8 +1351,16 @@ def _swing_backtest_cli(
         table.add_column(col, justify="left" if col in ("Stock", "From", "Later from") else "right")
     notes: set[str] = set()
     later: list[tuple[float, float]] = []
-    for sym in symbols:
-        prices = _read(paths["processed_prices"] / f"{sym}.parquet")
+    if symbol:
+        universe = TestUniverse(
+            {s: _read(paths["processed_prices"] / f"{s}.parquet") for s in symbols}
+        )
+    else:
+        universe = load_test_universe(
+            paths, symbols, lambda s: _read(paths["processed_prices"] / f"{s}.parquet")
+        )
+        notes.add(universe.note)
+    for sym, prices in universe.prices.items():
         if prices.empty or "trade_date" not in prices.columns:
             console.print(f"[yellow]{sym}: no processed prices, skipped.[/yellow]")
             continue
@@ -1359,6 +1372,7 @@ def _swing_backtest_cli(
                 blackout_windows=blackout_windows_from_news(news, sym),
                 market_filter=market,
                 risk_free_rate=rf_rate,
+                in_index=universe.membership.get(sym),
             )
         except ValueError as exc:
             console.print(f"[yellow]{sym}: {exc}[/yellow]")
@@ -1413,6 +1427,7 @@ def _library_backtest_cli(
         summarize_comparison,
     )
     from psx_predictor.backtesting.swing import blackout_windows_from_news, market_uptrend
+    from psx_predictor.backtesting.universe import load_test_universe
 
     cfg = load_config()
     paths = get_storage_paths(cfg.settings.data_dir)
@@ -1431,10 +1446,19 @@ def _library_backtest_cli(
         except Exception:
             return pd.DataFrame()
 
-    prices = {s: _read(paths["processed_prices"] / f"{s}.parquet") for s in symbols}
-    missing = sorted(s for s, df in prices.items() if df.empty)
-    if missing:
-        console.print(f"[yellow]No processed prices for {', '.join(missing)}; skipped.[/yellow]")
+    def _prices(sym: str) -> pd.DataFrame:
+        return _read(paths["processed_prices"] / f"{sym}.parquet")
+
+    membership = None
+    if symbol:
+        prices = {s: _prices(s) for s in symbols}
+        missing = sorted(s for s, df in prices.items() if df.empty)
+        if missing:
+            console.print(f"[yellow]No processed prices for {', '.join(missing)}.[/yellow]")
+    else:
+        universe = load_test_universe(paths, symbols, _prices)
+        prices, membership = universe.prices, universe.membership
+        console.print(f"[dim]{universe.note}[/dim]")
     news = _read(paths["processed_news"] / "news_signals.parquet")
     market = market_uptrend(_read(paths["processed_macro"] / "macro_daily.parquet"))
 
@@ -1451,6 +1475,7 @@ def _library_backtest_cli(
             split_date=oos_from,
             include_swing=compare,
             swing_inputs=swing_inputs,
+            membership=membership,
         )
     if rows.empty:
         console.print("[bold red]No stock has enough price history (200+ sessions).[/bold red]")

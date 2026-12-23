@@ -32,6 +32,7 @@ dependencies = [
     "streamlit>=1.33.0",
     "plotly>=5.20.0",
     "apscheduler>=3.10.4",
+    "xlrd>=2.0.1",
 ]
 
 [project.optional-dependencies]

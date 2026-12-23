@@ -10,7 +10,8 @@ from typing import Any, Optional
 
 import yaml
 
-from psx_predictor.config.loader import find_default_config_dir
+from psx_predictor.collectors.kmi30_members import KMI30Members
+from psx_predictor.config.loader import find_default_config_dir, load_config
 from psx_predictor.macro.sbp_collector import MACRO_RATES_FILENAME
 from psx_predictor.news.calendar import (
     HOLIDAYS_FILENAME,
@@ -66,13 +67,24 @@ def macro_rate_warnings(today: datetime.date, rates_file: Optional[Path] = None)
 
 
 def reference_data_warnings(
-    today: Optional[datetime.date] = None, config_dir: Optional[Path] = None
+    today: Optional[datetime.date] = None,
+    config_dir: Optional[Path] = None,
+    storage_paths: Optional[dict[str, Path]] = None,
 ) -> list[str]:
-    """Every warning about hand-kept tables, in plain words; empty when all are current."""
+    """Every warning about hand-kept tables, in plain words; empty when all are current.
+
+    With ``storage_paths`` the followed stocks are also compared with the newest saved
+    KMI-30 list.
+    """
     day = today or datetime.datetime.now(PKT_TZ).date()
     folder = config_dir or find_default_config_dir()
     warnings = macro_rate_warnings(day, folder / MACRO_RATES_FILENAME)
     holiday = holiday_list_warning(day, load_holidays(folder / HOLIDAYS_FILENAME))
     if holiday:
         warnings.append(holiday)
+    if storage_paths is not None:
+        followed = [s.symbol for s in load_config(folder).get_enabled_stocks()]
+        members = KMI30Members(storage_paths).universe_warning(followed)
+        if members:
+            warnings.append(members)
     return warnings

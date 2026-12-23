@@ -32,6 +32,7 @@ from psx_predictor.backtesting.simulator import (
     SimulationResult,
     TransactionCostModel,
 )
+from psx_predictor.backtesting.universe import Membership
 
 # Every strategy in a comparison starts once SMA 200 exists, so all of them (and the
 # swing strategy) cover the same sessions.
@@ -331,11 +332,13 @@ def run_strategy(
     risk_free_rate: float = 0.12,
     frame: Optional[pd.DataFrame] = None,
     warmup: int = WARMUP_SESSIONS,
+    in_index: Optional[Membership] = None,
 ) -> StrategyRun:
     """Backtest one library strategy on one stock's daily prices.
 
     `frame` (from `prepare_frame`) can be passed to reuse indicators across strategies.
-    Sessions before `warmup` only feed the indicators.
+    Sessions before `warmup` only feed the indicators. With `in_index` both the strategy
+    and buy-and-hold own the stock only on days it was in the index.
     """
     strat = get_strategy(strategy) if isinstance(strategy, str) else strategy
     full = frame if frame is not None else prepare_frame(prices)
@@ -347,12 +350,14 @@ def run_strategy(
     sig = np.nan_to_num(np.asarray(strat.signals(full), dtype=float), nan=0.0)
     df = full.iloc[warmup:].reset_index(drop=True)
     sig = sig[warmup:]
+    member = np.ones(len(df)) if in_index is None else in_index(df["trade_date"]).astype(float)
+    sig = sig * member
     costs = TransactionCostModel()
     sim = BacktestSimulator(initial_cash=initial_cash, cost_model=costs).simulate(
         df=df, signals=sig, symbol=symbol, strategy_name=strat.name
     )
     bench = BacktestSimulator(initial_cash=initial_cash, cost_model=costs).simulate(
-        df=df, signals=np.ones(len(df)), symbol=symbol, strategy_name="Buy and hold"
+        df=df, signals=member, symbol=symbol, strategy_name="Buy and hold"
     )
     notes = list(full.attrs.get("action_notes", []))
     return StrategyRun(strat, symbol, sim, bench, risk_free_rate, notes)
@@ -366,25 +371,32 @@ def compare_strategies(
     split_date: Optional[dt.date] = None,
     include_swing: bool = True,
     swing_inputs: Optional[Callable[[str], dict[str, Any]]] = None,
+    membership: Optional[dict[str, Membership]] = None,
 ) -> pd.DataFrame:
     """One row per (stock, strategy) with full-period, early and later results and
     buy-and-hold over the same sessions. `swing_inputs(symbol)` may return keyword
-    arguments for the swing backtest (blackout windows, market filter)."""
+    arguments for the swing backtest (blackout windows, market filter). `membership`
+    limits each stock to the days it was in the index (see `backtesting.universe`)."""
     keys = list(strategies) if strategies is not None else list(STRATEGIES)
     rows: list[dict[str, Any]] = []
     for sym, prices in prices_by_symbol.items():
         if prices is None or prices.empty or len(prices) <= WARMUP_SESSIONS + 20:
             continue
         frame = prepare_frame(prices)
+        in_index = (membership or {}).get(sym)
         for k in keys:
             try:
-                run = run_strategy(prices, k, sym, initial_cash, risk_free_rate, frame=frame)
+                run = run_strategy(
+                    prices, k, sym, initial_cash, risk_free_rate, frame=frame, in_index=in_index
+                )
                 rows.append(run.summary(split_date))
             except ValueError:
                 continue
         if include_swing:
             rows.extend(
-                _swing_rows(prices, sym, initial_cash, risk_free_rate, split_date, swing_inputs)
+                _swing_rows(
+                    prices, sym, initial_cash, risk_free_rate, split_date, swing_inputs, in_index
+                )
             )
     return pd.DataFrame(rows)
 
@@ -396,13 +408,19 @@ def _swing_rows(
     risk_free_rate: float,
     split_date: Optional[dt.date],
     swing_inputs: Optional[Callable[[str], dict[str, Any]]],
+    in_index: Optional[Membership] = None,
 ) -> list[dict[str, Any]]:
     from psx_predictor.backtesting.swing import STRATEGY_NAME, run_swing_backtest
 
     try:
         kwargs = swing_inputs(sym) if swing_inputs else {}
         res = run_swing_backtest(
-            prices, sym, initial_cash=initial_cash, risk_free_rate=risk_free_rate, **kwargs
+            prices,
+            sym,
+            initial_cash=initial_cash,
+            risk_free_rate=risk_free_rate,
+            in_index=in_index,
+            **kwargs,
         )
     except ValueError:
         return []

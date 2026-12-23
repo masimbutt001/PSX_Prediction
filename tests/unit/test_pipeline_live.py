@@ -18,6 +18,7 @@ import respx
 
 from psx_predictor.collectors.composite import CompositeCollector
 from psx_predictor.flows.futures import FuturesStore
+from psx_predictor.macro.index_collector import SCSIndexCollector
 from psx_predictor.macro.market_collector import MarketMacroCollector
 from psx_predictor.macro.sbp_collector import SBPMacroCollector
 from psx_predictor.macro.storage import MacroStorage
@@ -128,6 +129,12 @@ def offline_network(monkeypatch: pytest.MonkeyPatch) -> Any:
             return_value=httpx.Response(503, text="offline")
         )
         yield router
+
+
+@pytest.fixture(autouse=True)
+def _no_index_source(monkeypatch: pytest.MonkeyPatch) -> None:
+    """SCS Trade has no index closes (tests/unit/test_index_data.py covers that source)."""
+    monkeypatch.setattr(SCSIndexCollector, "fetch", lambda self, name, start, end: {})
 
 
 def test_live_pipeline_runs_all_six_steps(tmp_path: Path, offline_network: Any) -> None:

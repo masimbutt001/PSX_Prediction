@@ -9,6 +9,7 @@ import pandas as pd
 from bs4 import BeautifulSoup, Tag
 from loguru import logger
 
+from psx_predictor.macro.index_collector import HISTORY_START, SOURCE, SCSIndexCollector
 from psx_predictor.macro.schemas import MacroDataPoint, MacroIndicatorType
 from psx_predictor.news.calendar import PSXMarketCalendar
 
@@ -135,6 +136,7 @@ class MarketMacroCollector:
                 values are not real market data and must never feed live features.
         """
         self.fallback_on_error = fallback_on_error
+        self.index_collector = SCSIndexCollector()
 
     def fetch_usd_pkr(
         self,
@@ -142,7 +144,7 @@ class MarketMacroCollector:
         end_date: Optional[datetime.date] = None,
     ) -> list[MacroDataPoint]:
         """Fetch historical USD/PKR interbank spot exchange rate."""
-        start = start_date or datetime.date(2024, 1, 1)
+        start = start_date or HISTORY_START
         end = end_date or datetime.date.today()
         points: list[MacroDataPoint] = []
 
@@ -215,7 +217,7 @@ class MarketMacroCollector:
         end_date: Optional[datetime.date] = None,
     ) -> list[MacroDataPoint]:
         """Fetch historical Brent Crude Oil continuous futures (BZ=F)."""
-        start = start_date or datetime.date(2024, 1, 1)
+        start = start_date or HISTORY_START
         end = end_date or datetime.date.today()
         points: list[MacroDataPoint] = []
 
@@ -271,9 +273,13 @@ class MarketMacroCollector:
         start_date: Optional[datetime.date] = None,
         end_date: Optional[datetime.date] = None,
     ) -> list[MacroDataPoint]:
-        """Fetch KSE-100 index closes: Yahoo Finance first, then the PSX home page."""
-        start = start_date or datetime.date(2024, 1, 1)
+        """Fetch KSE-100 closes: SCS Trade, then Yahoo Finance, then the PSX home page."""
+        start = start_date or HISTORY_START
         end = end_date or datetime.date.today()
+
+        closes = self.index_collector.fetch(SCSIndexCollector.KSE100, start, end)
+        if closes:
+            return [self._kse100_point(d.isoformat(), v, SOURCE) for d, v in closes.items()]
 
         for yahoo_symbol in self.KSE100_YAHOO_TICKERS:
             points = self._kse100_from_yahoo(yahoo_symbol, start, end)
@@ -288,6 +294,29 @@ class MarketMacroCollector:
             logger.info("Generating deterministic fallback seed data for KSE-100.")
             return self._generate_kse100_seed(start, end)
         return []
+
+    def fetch_kmi30(
+        self,
+        start_date: Optional[datetime.date] = None,
+        end_date: Optional[datetime.date] = None,
+    ) -> list[MacroDataPoint]:
+        """Fetch KMI-30 closes from SCS Trade; empty when it cannot be read."""
+        start = start_date or HISTORY_START
+        end = end_date or datetime.date.today()
+        closes = self.index_collector.fetch(SCSIndexCollector.KMI30, start, end)
+        return [
+            MacroDataPoint(
+                indicator=MacroIndicatorType.KMI_30.value,
+                observation_date=day.isoformat(),
+                public_release_date=day.isoformat(),
+                value=value,
+                unit="POINTS",
+                frequency="DAILY",
+                source=SOURCE,
+                notes="PSX KMI-30 (Shariah) index close",
+            )
+            for day, value in closes.items()
+        ]
 
     @staticmethod
     def _kse100_point(day: str, value: float, source: str) -> MacroDataPoint:
@@ -360,12 +389,15 @@ class MarketMacroCollector:
         self,
         start_date: Optional[datetime.date] = None,
         end_date: Optional[datetime.date] = None,
+        index_start: Optional[datetime.date] = None,
     ) -> list[MacroDataPoint]:
-        """Collect all market macroeconomic series."""
+        """Collect all market series; ``index_start`` shortens the index request alone."""
+        first = index_start or start_date
         return (
             self.fetch_usd_pkr(start_date, end_date)
             + self.fetch_brent_crude(start_date, end_date)
-            + self.fetch_kse100(start_date, end_date)
+            + self.fetch_kse100(first, end_date)
+            + self.fetch_kmi30(first, end_date)
         )
 
     # --- Seed Fallback Generators ---

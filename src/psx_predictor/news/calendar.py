@@ -37,6 +37,12 @@ class HolidayTable:
 
     fixed: dict[tuple[int, int], str] = field(default_factory=dict)  # (month, day) -> name
     declared: dict[datetime.date, str] = field(default_factory=dict)  # date -> name
+    fixed_since: dict[tuple[int, int], int] = field(default_factory=dict)  # first year closed
+
+    def is_fixed(self, day: datetime.date) -> bool:
+        """True on a yearly holiday, from the first year PSX kept it."""
+        key = (day.month, day.day)
+        return key in self.fixed and day.year >= self.fixed_since.get(key, 0)
 
     def years_with_list(self) -> set[int]:
         """Years for which the moon-based holidays have been entered."""
@@ -48,15 +54,18 @@ def _read_holidays(path: str, mtime_ns: int) -> HolidayTable:
     with open(path, encoding="utf-8") as f:
         raw: dict[str, Any] = yaml.safe_load(f) or {}
     fixed: dict[tuple[int, int], str] = {}
+    since: dict[tuple[int, int], int] = {}
     for row in raw.get("fixed") or []:
         month, day = str(row["day"]).split("-")
         fixed[(int(month), int(day))] = str(row.get("name", "Holiday"))
+        if row.get("since"):
+            since[(int(month), int(day))] = int(row["since"])
     declared: dict[datetime.date, str] = {}
     for rows in (raw.get("declared") or {}).values():
         for row in rows or []:
             day_iso = datetime.date.fromisoformat(str(row["date"]))
             declared[day_iso] = str(row.get("name", "Holiday"))
-    return HolidayTable(fixed=fixed, declared=declared)
+    return HolidayTable(fixed=fixed, declared=declared, fixed_since=since)
 
 
 def load_holidays(holidays_file: Optional[Path] = None) -> HolidayTable:
@@ -127,7 +136,7 @@ class PSXMarketCalendar:
         Returns:
             True if date is a fixed national or declared Islamic/PSX holiday.
         """
-        if (dt.month, dt.day) in self.table.fixed:
+        if self.table.is_fixed(dt):
             return True
         return dt in self._holidays
 

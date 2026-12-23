@@ -65,7 +65,7 @@ kpi_row(
 )
 st.write("")
 
-reference_warnings = reference_data_warnings()
+reference_warnings = reference_data_warnings(storage_paths=state.get_paths())
 if reference_warnings:
     with st.container(border=True):
         section_title("Numbers to update by hand", "pl_reference")

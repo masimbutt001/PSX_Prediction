@@ -6,14 +6,15 @@ from enum import Enum
 from pathlib import Path
 from typing import Any, Optional
 
-import numpy as np
 import pandas as pd
 from loguru import logger
 
 from psx_predictor.config.loader import load_config
 from psx_predictor.monitoring.calibration import CalibrationStatus, CalibrationTracker
 from psx_predictor.monitoring.drift import DriftStatus, FeatureDriftDetector
+from psx_predictor.news.calendar import PKT_TZ, PSXMarketCalendar
 from psx_predictor.predictions.auditor import PredictionAuditor
+from psx_predictor.processing.updater import last_completed_session
 from psx_predictor.storage.parquet_io import read_parquet
 from psx_predictor.storage.paths import ensure_directories
 
@@ -139,7 +140,12 @@ class SystemHealthMonitor:
         self.drift_detector = FeatureDriftDetector(storage_paths=self.storage_paths)
 
     def check_data_feed(self, symbols: Optional[list[str]] = None) -> DataFeedSummary:
-        """Verify price series availability, freshness, and absence of business-day gaps."""
+        """Check that each stock has a price file, up to date and without missing sessions.
+
+        Freshness and gaps are counted in trading sessions from the PSX calendar, so Eid
+        breaks are not gaps. Only gaps in the last 60 sessions count: older ones (a trading
+        halt around a split) cannot be repaired and do not affect today's run.
+        """
         target_symbols = symbols or [s.symbol for s in self.config.get_enabled_stocks()]
         if not target_symbols:
             return DataFeedSummary(
@@ -157,7 +163,11 @@ class SystemHealthMonitor:
         missing_gaps: dict[str, int] = {}
         all_latest_dates: list[str] = []
 
-        now = datetime.datetime.now(datetime.timezone.utc).date()
+        calendar = PSXMarketCalendar()
+        today = datetime.datetime.now(PKT_TZ).date()
+        newest = last_completed_session(today, calendar=calendar)
+        recent = calendar.get_trading_days_between(newest - datetime.timedelta(days=100), newest)
+        recent = recent[-60:]
 
         for sym in target_symbols:
             p_file = self.storage_paths["processed_prices"] / f"{sym}.parquet"
@@ -175,19 +185,17 @@ class SystemHealthMonitor:
                 latest_dt = dates.iloc[-1].date()
                 all_latest_dates.append(str(latest_dt))
 
-                # Check if data is older than 5 calendar days
-                days_old = (now - latest_dt).days
-                if days_old > 5:
+                # One session behind is normal between the close and the evening run.
+                if sum(day > latest_dt for day in recent) > 1:
                     stale_symbols.append(sym)
                 else:
                     healthy_count += 1
 
-                # Check for gaps > 4 business days between consecutive dates
-                if len(dates) >= 2:
-                    diffs = (dates.diff().dt.days).dropna()
-                    big_gaps = int(np.sum(diffs > 4))
-                    if big_gaps > 0:
-                        missing_gaps[sym] = big_gaps
+                have = set(dates.dt.date)
+                first_dt = dates.iloc[0].date()
+                gaps = sum(first_dt < day < latest_dt and day not in have for day in recent)
+                if gaps:
+                    missing_gaps[sym] = gaps
 
             except Exception as exc:
                 logger.warning(f"Could not read price file for {sym}: {exc}")

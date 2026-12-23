@@ -156,6 +156,21 @@ class DailyPipelineRunner:
             logger.warning(f"Corporate actions refresh skipped: {exc}")
             return ""
 
+    def _refresh_kmi30_list(self, max_age_days: int = 7, max_files: int = 10) -> None:
+        """Read the newest KMI-30 list about once a week and find the day of any change.
+
+        Best effort, and only once the past lists are loaded (`psx data kmi30`).
+        """
+        from psx_predictor.collectors.kmi30_members import KMI30Members
+
+        try:
+            members = KMI30Members(self.paths)
+            age = members.age_days(self._local_today())
+            if age is not None and age >= max_age_days:
+                members.update(max_files=max_files)
+        except Exception as exc:
+            logger.warning(f"KMI-30 list refresh skipped: {exc}")
+
     def _step_update_prices(self, dry_run: bool) -> str:
         """Step 1: Fetch today's closing prices for all enabled stocks."""
         symbols = self._target_symbols or [s.symbol for s in self.config.get_enabled_stocks()]
@@ -171,6 +186,7 @@ class DailyPipelineRunner:
             raise PricesNotPublishedError(
                 f"Closing prices for {session.isoformat()} are not published yet."
             )
+        self._refresh_kmi30_list()
         actions_note = self._refresh_corporate_actions(symbols)
         res = self._execute_with_retry(
             lambda: updater.update_universe(symbols=symbols),
@@ -275,7 +291,7 @@ class DailyPipelineRunner:
             logger.warning(msg)
         from psx_predictor.monitoring.reference_data import reference_data_warnings
 
-        for warning in reference_data_warnings():
+        for warning in reference_data_warnings(storage_paths=self.paths):
             logger.warning(warning)
             msg += f" Note: {warning}"
         return msg

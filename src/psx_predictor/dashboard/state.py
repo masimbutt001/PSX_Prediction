@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, Any, Optional
 import pandas as pd
 import streamlit as st
 
+from psx_predictor.backtesting.universe import TestUniverse, load_test_universe
 from psx_predictor.config.loader import load_config
 from psx_predictor.config.schema import AppConfig
 from psx_predictor.dashboard import data
@@ -66,13 +67,21 @@ def smart_money_board() -> pd.DataFrame:
     return pd.DataFrame(rows).sort_values("score", ascending=False).reset_index(drop=True)
 
 
+def test_universe() -> TestUniverse:
+    """Every past and present KMI-30 stock with the days it was in the index."""
+    return load_test_universe(get_paths(), symbols(), prices)
+
+
 @st.cache_data(ttl=CACHE_TTL_SECONDS, show_spinner=False)
 def smart_money_test() -> dict[str, pd.DataFrame]:
     """How later returns followed each score bucket across the universe."""
     from psx_predictor.quant.smart_money import score_backtest
 
-    frames = {sym: smart_money(sym) for sym in symbols()}
-    return score_backtest({s: f for s, f in frames.items() if not f.empty})
+    universe = test_universe()
+    frames = {sym: smart_money(sym) for sym in universe.prices}
+    return score_backtest(
+        {s: f for s, f in frames.items() if not f.empty}, membership=universe.membership
+    )
 
 
 @st.cache_data(ttl=CACHE_TTL_SECONDS, show_spinner=False)
