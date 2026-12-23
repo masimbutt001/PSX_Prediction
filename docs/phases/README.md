@@ -2,6 +2,10 @@
 
 This directory contains the detailed engineering specifications, test plans, and completion criteria for each of the 21 development phases.
 
+> These are the original plans and are kept as history. The program has changed since: news is read by
+> rules (not FinBERT), LightGBM is not used, the live forecast comes from one shared XGBoost model, and
+> the API addresses differ. The [README](../../README.md) describes the program as it is now.
+
 ## Phase Execution Rules
 1. **Strict Sequential Progression:** Never start Phase $N+1$ until Phase $N$ passes all tests and linting, and produces its completion report.
 2. **Build → Test → Validate → Document → Proceed:** Every phase must be independently testable and reviewable.

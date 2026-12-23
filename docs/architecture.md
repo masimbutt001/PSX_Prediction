@@ -1,5 +1,7 @@
 # System Architecture — PSX Stock Market Prediction Platform
 
+> A design overview. The [README](../README.md) lists the current commands, daily steps and folders.
+
 ## 1. Architectural Overview
 
 The PSX Stock Market Prediction Platform is a local-first, modular research and decision-support system designed specifically for the Pakistan Stock Exchange (PSX). It operates with strict separation between data collection, storage, feature engineering, model training, evaluation, inference, and visualization.
@@ -101,21 +103,19 @@ The PSX Stock Market Prediction Platform is a local-first, modular research and 
 - Writes validated records to `data/processed/`.
 
 ### 3.4 Feature Engineering (`psx_predictor.features`)
-- Modular feature generators:
-  - `price_features.py`: Log returns, SMA/EMA, RSI, MACD, Bollinger Bands, ATR.
-  - `volume_features.py`: Relative volume, volume moving averages, OBV.
-  - `market_features.py`: Beta to KSE-100, relative strength.
-  - `news_features.py`: Sentiment polarity, event flags, news velocity.
-  - `macro_features.py`: SBP policy rate, KIBOR, inflation, Brent crude oil.
+- `technical.py`: returns, SMA/EMA, RSI, MACD, Bollinger Bands, ATR, volume and chart-pattern features.
+- `targets.py`: what the models learn to forecast.
+- `merger.py`: one table per stock with indicators, news figures and economic series by session.
 
 ### 3.5 Modeling & Ensembling (`psx_predictor.models`)
 - Baselines: Majority class, Naive persistence, SMA crossover, Logistic Regression.
-- Tree Ensembles: Random Forest, XGBoost, LightGBM.
+- Live forecast: one XGBoost model shared by all stocks (`shared.py`), trained again every week.
+- Models per stock for studies: Random Forest, XGBoost, stacking ensemble.
 - Model registry tracking hyperparameter configs, feature versions, and serialization (`data/models/`).
 
 ### 3.6 Backtesting (`psx_predictor.backtesting`)
 - Walk-forward rolling and expanding window simulator.
-- PSX transaction costs: 0.15% brokerage + SECP/CDC charges.
+- PSX transaction costs: 0.265% per side (0.15% brokerage, SECP/CDC/NCCPL charges, slippage).
 - Circuit breaker rejection logic.
 
 ### 3.7 Prediction Registry (`psx_predictor.predictions`)

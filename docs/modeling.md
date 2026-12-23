@@ -1,5 +1,9 @@
 # Machine Learning Modeling Methodology — PSX Stock Market Prediction Platform
 
+> The live forecast now comes from one XGBoost model shared by all stocks (`models/shared.py`). It was
+> chosen in one test with past index members (`psx model shared-test`, see the [README](../README.md)).
+> The sections below describe the approach and the models per stock, which remain for studies.
+
 ## 1. Modeling Strategy
 
 The modeling philosophy strictly adheres to an incremental, baseline-first approach:
@@ -53,8 +57,6 @@ Fold 3:           [--- Train: 3 Years ---][ Test: 3 Months ]
    - Gradient boosted trees optimizing log-loss (binary) or multi-class log-loss (3-class).
    - Early stopping on chronological validation split.
    - Regularization: `colsample_bytree`, `subsample`, `reg_alpha`, `reg_lambda`.
-3. **LightGBM:**
-   - Fast histogram-based gradient boosting for larger feature spaces.
 
 ### Phase 16: Multi-Modal Ensemble
 - Combines individual specialized learners:
@@ -74,12 +76,12 @@ Fold 3:           [--- Train: 3 Years ---][ Test: 3 Months ]
 ### Look-Ahead Bias Defenses:
 - **Feature Computation:** Any rolling indicator computed on date $t$ must only use data up to close of date $t$.
 - **Target Exclusion:** The final row in any training partition cannot have its target computed without future data; therefore, rows where future targets overlap with the test set are strictly excluded (purging and embargoing).
-- **Leakage Unit Tests:** Dedicated tests in `tests/unit/test_leakage.py` that perturb future data and assert that historical feature vectors remain bit-for-bit identical.
+- **Leakage Unit Tests:** Tests (for example in `tests/unit/test_features.py`) that perturb future data and assert that historical feature vectors remain bit-for-bit identical.
 
 ---
 
 ## 5. Model Explainability & Interpretability
 
 Every production forecast must include explainable drivers:
-- **SHAP (SHapley Additive exPlanations):** Extract top 3–5 positive and negative contributing features for each inference row.
+- **Contributions per forecast:** XGBoost's own tree contributions (Shapley values) show what pushed each forecast up or down. The Stock page lists the largest ones.
 - **Feature Importance Tracking:** Monitor whether models rely disproportionately on single features over time.
