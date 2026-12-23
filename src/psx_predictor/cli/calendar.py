@@ -59,14 +59,13 @@ def show_cmd() -> None:
         ["Stock", "Announced", "Period to", "Rs", "Year before", "Change", "Sales"],
     )
     for r in results.itertuples(index=False):
-        change = None if r.score_change is None else r.score_change / 100
         out.add_row(
             r.symbol,
             str(r.announced or "-"),
             str(r.period_end),
             _num(r.eps, ".2f"),
             _num(r.eps_before, ".2f"),
-            _pct(change, signed=True),
+            r.change,
             _pct(r.sales_change, signed=True),
         )
     console.print(out)

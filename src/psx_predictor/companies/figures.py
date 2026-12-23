@@ -70,7 +70,9 @@ def parse_figures(html: str, symbol: str) -> pd.DataFrame:
             texts = [td.get_text(" ", strip=True) for td in tr.find_all("td")]
             if len(texts) > 1:
                 cells[texts[0].lower()] = [number(t) for t in texts[1:]]
-        sales = next((cells[name] for name in _SALES_ROWS if name in cells), [])
+        # Holding companies have a "Sales" row without numbers and fill "Total Income".
+        filled = (cells[name] for name in _SALES_ROWS if name in cells)
+        sales = next((row for row in filled if any(v is not None for v in row)), [])
         profit = next((v for k, v in cells.items() if k.startswith("profit after tax")), [])
         eps = cells.get("eps", [])
         for i, period in enumerate(periods):

@@ -156,11 +156,15 @@ def describe(eps: float, before: Optional[float], kind: str, end: dt.date) -> Re
     return ResultNote(round(score, 3), label, f"{start} per share in {span}, {versus}.")
 
 
-def percent_change(now: Optional[float], before: Optional[float]) -> Optional[float]:
-    """Change in percent; also between a loss and a profit, measured on the size of the loss."""
-    if now is None or before is None or pd.isna(now) or pd.isna(before) or before == 0:
-        return None
-    return float((now - before) / abs(before) * 100.0)
+def change_text(eps: float, before: Optional[float]) -> str:
+    """'+53%', '12.8 times', 'was a loss': the change as a table shows it."""
+    if before is None or pd.isna(before) or before == 0:
+        return "—"
+    if before < 0:
+        return "was a loss" if eps >= 0 else "smaller loss" if eps > before else "larger loss"
+    if eps < 0:
+        return "now a loss"
+    return f"{eps / before:.1f} times" if eps >= 3 * before else f"{eps / before - 1:+.0%}"
 
 
 def results_table(
@@ -200,13 +204,18 @@ def results_table(
                 "score": note.score,
                 "label": note.label,
                 "text": note.text,
-                "score_change": percent_change(newest["eps"], newest["eps_before"]),
+                "change": change_text(float(newest["eps"]), newest["eps_before"]),
+                "growth": (newest["eps"] - newest["eps_before"]) / abs(newest["eps_before"] or 1.0),
                 "sales_change": newest["sales_change"],
                 "profit_change": newest["profit_change"],
             }
         )
     out = pd.DataFrame(rows)
-    return out if out.empty else out.sort_values("score", ascending=False, ignore_index=True)
+    return (
+        out
+        if out.empty
+        else out.sort_values(["score", "growth"], ascending=False, ignore_index=True)
+    )
 
 
 def result_notes(
