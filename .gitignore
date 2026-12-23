@@ -30,6 +30,10 @@ data/features/
 data/predictions/
 data/models/
 data/research/
+data/portfolio/
+data/paper/
+data/reports/
+data/jobs/
 *.parquet
 *.duckdb
 *.tmp

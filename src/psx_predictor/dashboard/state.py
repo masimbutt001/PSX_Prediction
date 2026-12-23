@@ -246,6 +246,32 @@ def portfolio_view(cap: float = 0.15, lookback: int = 252, rebalance: int = 21) 
     return out
 
 
+def tradable_symbols() -> list[str]:
+    """Followed stocks and every other stock with a saved price file."""
+    folder = get_paths()["processed_prices"]
+    return sorted({*symbols(), *(f.stem for f in folder.glob("*.parquet"))})
+
+
+@st.cache_data(ttl=CACHE_TTL_SECONDS, show_spinner=False)
+def paper_results() -> dict[str, pd.DataFrame]:
+    """Values, trades, positions, notes and the summary of the paper accounts."""
+    from psx_predictor.macro.schemas import MacroIndicatorType
+    from psx_predictor.macro.storage import MacroStorage
+    from psx_predictor.paper.accounts import load_replay, summarize
+    from psx_predictor.paper.decisions import load_decisions
+
+    result = load_replay(get_paths())
+    index = MacroStorage(storage_paths=get_paths()).index_closes(MacroIndicatorType.KMI_30)
+    return {
+        "values": result.values,
+        "trades": result.trades,
+        "positions": result.positions,
+        "summary": summarize(result),
+        "notes": load_decisions(get_paths()),
+        "index": pd.DataFrame({"session": [d.isoformat() for d in index.index], "kmi30": index}),
+    }
+
+
 def refresh() -> None:
     """Drop cached data so the next render reads files from disk again."""
     st.cache_data.clear()

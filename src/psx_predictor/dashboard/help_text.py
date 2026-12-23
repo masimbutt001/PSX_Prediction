@@ -39,6 +39,138 @@ HELP: dict[str, HelpTopic] = {
         Pipeline page.
         """,
     ),
+    # ------------------------------------------------------------ my portfolio
+    "my_value": _t(
+        "Portfolio value",
+        """
+        **What it is:** the number of shares you entered times the last closing price, added up
+        over all your stocks.
+
+        **How to read it:** the line below shows how much the value moved on the last trading
+        day. Prices are closing prices from the daily run, not live prices.
+        """,
+    ),
+    "my_profit": _t(
+        "Profit or loss",
+        """
+        **What it is:** today's value minus what you paid for the shares you still own.
+
+        **What is not in it:** dividends are shown on their own card. Broker fees and taxes are
+        not included, and neither are shares you already sold.
+        """,
+    ),
+    "my_dividends": _t(
+        "Dividends",
+        """
+        **What it is:** cash dividends since you bought each stock, before tax. It is counted
+        only for rows with a purchase date, because the page must know which dividends you were
+        there for.
+
+        **Where it comes from:** the saved dividend history, refreshed about once a week. A new
+        dividend can take a few days to show up.
+        """,
+    ),
+    "my_bad_month": _t(
+        "Bad month",
+        """
+        **What it is:** a loss your shares could reach or pass in about 1 month out of 20. It
+        comes from thousands of simulated months, built from how your mix of stocks moved on
+        real days in the last year.
+
+        **How to read it:** ask yourself if you could live with this loss. If not, the mix is
+        too risky for you.
+
+        **Limits:** a crash can be worse than anything in the last year.
+        """,
+    ),
+    "my_table": _t(
+        "Your stocks",
+        """
+        **What it is:** one row for each stock you own.
+
+        - **Part of money** is how much of your total value sits in that stock.
+        - **Part of risk** is how much of the ups and downs come from it. When it is much larger
+          than its part of the money, that stock makes your portfolio swing.
+        - **Forecast** is the model's call for the next session, the same as on the Overview.
+          It is a forecast about one day, not advice to buy or sell your shares.
+
+        **What to do:** click a row to open that stock.
+        """,
+    ),
+    "my_checks": _t(
+        "Things to check",
+        """
+        **What it is:** points about your shares that are easy to miss: one stock or one sector
+        that is very large, a stock that is no longer in the KMI-30 list, an old price, or bonus
+        shares that arrived after you entered your numbers.
+
+        **What to do:** read them and decide for yourself. Nothing is changed for you.
+        """,
+    ),
+    "my_edit": _t(
+        "Enter your shares",
+        """
+        **What it is:** the list of shares you own. Use one row for each purchase, or one row
+        for each stock with your average price.
+
+        **How to use it:** choose the stock, type the number of shares you own today and the
+        price you paid for one share. The purchase date is optional and is needed only for
+        dividends. Press **Save** when you are done.
+
+        **Privacy:** the list is saved only on this computer, in the portfolio folder of your
+        data. It is never uploaded.
+        """,
+    ),
+    # ------------------------------------------------------------ paper trading
+    "pt_result": _t(
+        "Paper accounts",
+        """
+        **What it is:** each strategy manages one million rupees of pretend money, starting on
+        the same day. Every evening it notes which stocks it wants, before the next session is
+        known. The orders then fill at the real opening price, with the usual trading costs.
+
+        **How to read it:** look at **Lead**, which compares each account with simply holding
+        all KMI-30 stocks. In a falling market an account that keeps most of its money in cash
+        looks good without any skill, so also look at **Invested**.
+
+        **So far** says if a result means something yet. It stays at "too early to tell" for the
+        first 60 trading days.
+
+        **Why it matters:** a backtest can look good because the rules were picked on the same
+        past. Here nobody knows the result in advance.
+        """,
+    ),
+    "pt_chart": _t(
+        "Value over time",
+        """
+        **What it is:** the value of the chosen accounts after each trading day. All of them
+        start at one million rupees. The KMI-30 index is scaled to the same start.
+
+        **How to read it:** a line above "Hold all KMI-30 stocks" means that rule has done
+        better than doing nothing, after costs.
+        """,
+    ),
+    "pt_holdings": _t(
+        "What the account owns",
+        """
+        **What it is:** the stocks in the chosen account now, and the changes it wants to make
+        when the market opens next.
+
+        **How it buys:** each stock gets an equal part of the account, one part for each stock
+        in the list. The rest waits in cash. An order does not fill when a stock is locked at
+        its daily limit; it is tried again the next day.
+        """,
+    ),
+    "pt_trades": _t(
+        "Latest paper trades",
+        """
+        **What it is:** the newest buys and sells of the chosen account, at the opening price of
+        that day. **Profit** is shown for sales, after the costs of buying and selling.
+
+        **How to read it:** many trades mean high costs. Buying and selling once costs about
+        half a percent of the money used.
+        """,
+    ),
     # ---------------------------------------------------------------- overview
     "ov_kse100": _t(
         "KSE-100",
@@ -904,7 +1036,7 @@ HELP: dict[str, HelpTopic] = {
     "pl_last_ok": _t(
         "Last full success",
         """
-        **What it is:** the most recent daily run where all six steps worked in one go.
+        **What it is:** the most recent daily run where every step worked in one go.
 
         **How to read it:** if this date is old while "Last run" is recent, recent runs had
         failures, so some data may be stale.
@@ -958,7 +1090,7 @@ HELP: dict[str, HelpTopic] = {
         """
         **What it is:** buttons that start a job in the background on this computer.
 
-        - **Run full pipeline:** all six steps, carrying on past a failed step.
+        - **Run full pipeline:** all steps, carrying on past a failed step.
         - **Update all prices:** only fetch the newest prices.
         - **Score predictions:** check past predictions against the closes now on file.
 
@@ -970,8 +1102,8 @@ HELP: dict[str, HelpTopic] = {
     "pl_steps": _t(
         "Latest run, step by step",
         """
-        **What it is:** each of the six steps of the newest daily run, in order: prices, news
-        and announcements, macro data, features, predictions and the audit.
+        **What it is:** each step of the newest daily run, in order: prices, news and
+        announcements, macro data, features, predictions, the audit and paper trading.
 
         **How to read it:** green tick worked, grey dash skipped, red mark failed. The right
         side shows how long the step took, or when it was last rerun on its own. Failed steps

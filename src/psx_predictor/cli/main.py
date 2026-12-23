@@ -16,6 +16,7 @@ from rich.table import Table
 from psx_predictor import __version__
 from psx_predictor.cli.flows import flows_app
 from psx_predictor.cli.kmi30 import kmi30_cmd
+from psx_predictor.cli.paper import paper_app
 from psx_predictor.cli.quant import quant_app
 from psx_predictor.cli.shared_model import shared_test_cmd, shared_train_cmd
 from psx_predictor.cli.smart_money import smart_money_app
@@ -68,6 +69,7 @@ app.add_typer(research_app, name="research")
 app.add_typer(quant_app, name="quant")
 app.add_typer(smart_money_app, name="smartmoney")
 app.add_typer(flows_app, name="flows")
+app.add_typer(paper_app, name="paper")
 
 console = Console()
 
@@ -2462,13 +2464,14 @@ def schedule_run_daily(
             "--step",
             help=(
                 "Run only this step (repeatable): update_prices, collect_news, update_macro, "
-                "build_features, generate_predictions, audit_predictions, retrain_models "
+                "build_features, generate_predictions, audit_predictions, "
+                "paper_trading, retrain_models "
                 "(retrain_models also runs by itself on the Friday run each week)"
             ),
         ),
     ] = None,
 ) -> None:
-    """Execute the sequential 6-step End-of-Day (EOD) operational pipeline immediately."""
+    """Run all steps of the daily end-of-day update now."""
     from psx_predictor.scheduler.jobs import DailyPipelineStep
     from psx_predictor.scheduler.runner import DailyPipelineRunner
 

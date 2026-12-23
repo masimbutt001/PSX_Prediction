@@ -27,12 +27,13 @@ def test_pipeline_step_definitions_and_ordering() -> None:
         DailyPipelineStep.BUILD_FEATURES,
         DailyPipelineStep.GENERATE_PREDICTIONS,
         DailyPipelineStep.AUDIT_PREDICTIONS,
+        DailyPipelineStep.PAPER_TRADING,
         DailyPipelineStep.RETRAIN_MODELS,
     ]
 
     steps = list(DailyPipelineStep)
     assert steps == expected_order
-    assert len(steps) == 7
+    assert len(steps) == 8
     assert steps[0].value == "update_prices"
     assert steps[-1].value == "retrain_models"
 

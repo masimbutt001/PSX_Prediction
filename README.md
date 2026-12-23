@@ -181,6 +181,10 @@ uv run psx quant oil                         # Oil Money: Brent / USD/PKR vs OGD
 uv run psx quant results-move                # expected move around results notices
 uv run psx quant portfolio                   # KMI-30 weights: min-variance, risk parity, ...
 
+# Paper trading: every strategy with pretend money (the daily run updates it)
+uv run psx paper show                        # results of each account so far
+uv run psx paper update                      # note what each account wants before the next open
+
 # Inspect data quality and identify missing sessions or anomalies
 uv run psx data quality
 ```
@@ -348,8 +352,12 @@ src/psx_predictor/dashboard/
 │                          volume, next-session marker), prediction card with drivers,
 │                          prediction history, risk (Monte Carlo cone, VaR, volatility
 │                          gauge, expected move around results), news and research tabs
+├── views/portfolio.py  -> My portfolio: the shares you own, profit, dividends, risk, forecasts
+│                          (saved only in data/portfolio/ on this computer)
 ├── views/performance.py-> Live track record (hit rate, Brier, calibration chart, per stock)
 │                          and the strategy backtester
+├── views/paper.py      -> Paper trading: every strategy with pretend money, decided before
+│                          each open and filled at real prices, against holding all stocks
 ├── views/quant.py      -> Quant lab: KMI-30 pairs scanner with the long-only pair rule, and
 │                          the Oil Money study (Brent, USD/PKR and the E&P stocks), and
 │                          the portfolio builder (weights, rebalanced backtest, network)

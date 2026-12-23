@@ -101,6 +101,8 @@ class DailyPipelineRunner:
                 msg = self._step_generate_predictions(dry_run=dry_run)
             elif step == DailyPipelineStep.AUDIT_PREDICTIONS:
                 msg = self._step_audit_predictions(dry_run=dry_run)
+            elif step == DailyPipelineStep.PAPER_TRADING:
+                msg = self._step_paper_trading(dry_run=dry_run)
             elif step == DailyPipelineStep.RETRAIN_MODELS:
                 msg = self._step_retrain_models(dry_run=dry_run)
             else:
@@ -188,6 +190,8 @@ class DailyPipelineRunner:
                 f"Closing prices for {session.isoformat()} are not published yet."
             )
         self._refresh_kmi30_list()
+        if self._target_symbols is None:
+            symbols = [*symbols, *self._extra_price_symbols(symbols)]
         actions_note = self._refresh_corporate_actions(symbols)
         res = self._execute_with_retry(
             lambda: updater.update_universe(symbols=symbols),
@@ -374,6 +378,36 @@ class DailyPipelineRunner:
             + f", Brier {brier_str}"
         )
 
+    def _step_paper_trading(self, dry_run: bool) -> str:
+        """Step 7: Note what each paper account wants next, and update their results."""
+        if dry_run:
+            return "[DRY-RUN] Simulated paper trading update"
+        if self._target_symbols is not None:
+            return "Paper trading needs all followed stocks, so this run left it as it was"
+
+        from psx_predictor.paper.accounts import update_paper
+
+        symbols = [s.symbol for s in self.config.get_enabled_stocks()]
+        done = update_paper(self.paths, symbols)
+        traded = 0
+        if not done.result.trades.empty:
+            newest = str(done.result.values["session"].max())
+            traded = int((done.result.trades["session"] == newest).sum())
+        return f"{done.note} {traded} paper trades filled in the last session"
+
+    def _extra_price_symbols(self, symbols: list[str]) -> list[str]:
+        """Stocks outside the followed list whose prices are still needed: the user's own
+        shares and what the paper accounts hold."""
+        from psx_predictor.paper.accounts import held_symbols as paper_held
+        from psx_predictor.portfolio.holdings import held_symbols as own_held
+
+        try:
+            wanted = {*own_held(self.paths), *paper_held(self.paths)}
+        except Exception as exc:
+            logger.warning(f"Could not read which extra stocks are held: {exc}")
+            return []
+        return sorted(wanted - set(symbols))
+
     @property
     def _retrain_state_file(self) -> Path:
         return self.paths["models"] / "retrain_state.json"
@@ -387,7 +421,7 @@ class DailyPipelineRunner:
             return None
 
     def _step_retrain_models(self, dry_run: bool) -> str:
-        """Step 7 (weekly): retrain every model family and save them to data/models."""
+        """Step 8 (weekly): retrain every model family and save them to data/models."""
         symbols = self._target_symbols or [s.symbol for s in self.config.get_enabled_stocks()]
         if dry_run:
             return f"[DRY-RUN] Simulated weekly retrain of saved models for {len(symbols)} stocks"
@@ -474,6 +508,7 @@ class DailyPipelineRunner:
             DailyPipelineStep.BUILD_FEATURES,
             DailyPipelineStep.GENERATE_PREDICTIONS,
             DailyPipelineStep.AUDIT_PREDICTIONS,
+            DailyPipelineStep.PAPER_TRADING,
         ]
         partial = False
         if only_steps:
