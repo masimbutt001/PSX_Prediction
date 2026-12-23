@@ -16,16 +16,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, Optional
 
-from psx_predictor.scheduler.jobs import DailyPipelineStep
-
-STEP_LABELS = {
-    "update_prices": "Prices",
-    "collect_news": "News and announcements",
-    "update_macro": "Macro (USD/PKR, Brent, KSE-100)",
-    "build_features": "Features",
-    "generate_predictions": "Predictions",
-    "audit_predictions": "Audit of past predictions",
-}
+from psx_predictor.scheduler.jobs import STEP_LABELS, DailyPipelineStep
 
 LOOPBACK = {"127.0.0.1", "::1", "localhost"}
 

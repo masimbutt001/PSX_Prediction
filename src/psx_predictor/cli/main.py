@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Annotated, Any, Optional
 
 import pandas as pd
 import typer
+from loguru import logger
 from rich import box
 from rich.console import Console
 from rich.panel import Panel
@@ -2490,7 +2491,18 @@ def schedule_run_daily(
     )
     runner = DailyPipelineRunner(console=console)
     if catch_up:
-        caught_up = runner.run_catch_up()
+        # The hourly task runs this. One log file of at most 2 MB, plus the three before it.
+        sink = logger.add(
+            runner.paths["root"] / "scheduler.log",
+            rotation="2 MB",
+            retention=3,
+            level="INFO",
+            encoding="utf-8",
+        )
+        try:
+            caught_up = runner.run_catch_up()
+        finally:
+            logger.remove(sink)
         if caught_up is not None and not caught_up.success:
             raise typer.Exit(code=1)
         return
@@ -2503,6 +2515,28 @@ def schedule_run_daily(
     )
     if report is not None and not report.success:
         raise typer.Exit(code=1)
+
+
+@schedule_app.command("test-alert")
+def schedule_test_alert() -> None:
+    """Show the alert of the daily run now, with the newest saved forecasts."""
+    import datetime
+
+    from psx_predictor.config.loader import load_config
+    from psx_predictor.scheduler.jobs import PipelineRunReport
+    from psx_predictor.scheduler.notify import build_alert, show
+    from psx_predictor.storage.paths import get_storage_paths
+
+    now = datetime.datetime.now(datetime.timezone.utc).isoformat()
+    paths = get_storage_paths(load_config().settings.data_dir)
+    alert = build_alert(PipelineRunReport(now, now, 0.0, True), paths)
+    console.print(alert.text)
+    shown = show(alert)
+    console.print(
+        "[green]Shown as a Windows notification.[/green]"
+        if shown
+        else "[yellow]Not shown as a notification on this computer.[/yellow]"
+    )
 
 
 @schedule_app.command("start")

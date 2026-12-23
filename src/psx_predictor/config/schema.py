@@ -59,6 +59,9 @@ class SettingsConfig(BaseModel):
     )
     log_level: str = Field(default="INFO", description="Application logging level")
     timezone: str = Field(default="Asia/Karachi", description="Market local timezone")
+    notify: bool = Field(
+        default=True, description="Show a Windows notification after each daily run"
+    )
 
     @field_validator("log_level", mode="before")
     @classmethod

@@ -20,6 +20,18 @@ class DailyPipelineStep(str, Enum):
     RETRAIN_MODELS = "retrain_models"  # weekly: runs only when retrain_due() says so
 
 
+# The steps in plain words, for the dashboard and the daily alert.
+STEP_LABELS: dict[str, str] = {
+    "update_prices": "Prices",
+    "collect_news": "News and announcements",
+    "update_macro": "Macro (USD/PKR, Brent, KSE-100)",
+    "build_features": "Features",
+    "generate_predictions": "Predictions",
+    "audit_predictions": "Audit of past predictions",
+    "retrain_models": "Weekly model training",
+}
+
+
 @dataclass
 class PipelineTaskResult:
     """Execution status and performance summary for an individual pipeline step."""

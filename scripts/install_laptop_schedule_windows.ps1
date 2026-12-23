@@ -22,7 +22,9 @@ $Uv = (Get-Command uv -ErrorAction Stop).Source
 $LogFile = Join-Path $RepoDir "data\scheduler.out.log"
 New-Item -ItemType Directory -Force -Path (Join-Path $RepoDir "data") | Out-Null
 
-$Command = "cd /d `"$RepoDir`" && `"$Uv`" run psx schedule run-daily --catch-up >> `"$LogFile`" 2>&1"
+# The full log is data\scheduler.log, which psx keeps small. This file only holds the output of
+# the last check (">" starts it again each time), for errors before the log is open.
+$Command = "cd /d `"$RepoDir`" && `"$Uv`" run psx schedule run-daily --catch-up > `"$LogFile`" 2>&1"
 # conhost --headless keeps a console window from flashing up every hour (Windows 11).
 $Action = New-ScheduledTaskAction -Execute "conhost.exe" `
     -Argument "--headless cmd.exe /c $Command" -WorkingDirectory $RepoDir
@@ -38,4 +40,4 @@ Register-ScheduledTask -TaskName $TaskName -Action $Action -Trigger @($Hourly, $
     -Settings $Settings -Description "Runs the PSX end-of-day pipeline once per trading day." -Force | Out-Null
 
 Write-Host "Installed '$TaskName'. It checks every hour and runs once per PSX trading day after close."
-Write-Host "Output goes to $LogFile"
+Write-Host "Log: $(Join-Path $RepoDir "data\scheduler.log"). Output of the last check: $LogFile"
