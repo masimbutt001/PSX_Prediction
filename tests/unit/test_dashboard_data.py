@@ -193,6 +193,7 @@ def test_navigation_pages_exist() -> None:
         "requests.py",
         "pipeline.py",
         "portfolio.py",
+        "calendar.py",
         "paper.py",
     }
     assert files <= {p.name for p in VIEWS_DIR.glob("*.py")}
@@ -208,6 +209,7 @@ APP_FILE = VIEWS_DIR.parent / "app.py"
         "overview.py",
         "stock.py",
         "portfolio.py",
+        "calendar.py",
         "performance.py",
         "paper.py",
         "research.py",

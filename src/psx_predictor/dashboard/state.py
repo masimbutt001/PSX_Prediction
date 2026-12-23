@@ -1,5 +1,6 @@
 """Cached data loaders and the shared stock selection for the dashboard pages."""
 
+import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Optional
 
@@ -10,6 +11,7 @@ from psx_predictor.backtesting.universe import TestUniverse, load_test_universe
 from psx_predictor.config.loader import load_config
 from psx_predictor.config.schema import AppConfig
 from psx_predictor.dashboard import data
+from psx_predictor.news.calendar import PKT_TZ
 from psx_predictor.storage.paths import get_storage_paths
 
 if TYPE_CHECKING:
@@ -278,6 +280,69 @@ def paper_results() -> dict[str, pd.DataFrame]:
         "notes": load_decisions(get_paths()),
         "index": pd.DataFrame({"session": [d.isoformat() for d in index.index], "kmi30": index}),
     }
+
+
+def own_symbols() -> list[str]:
+    """Stocks entered on the My portfolio page."""
+    from psx_predictor.portfolio.holdings import held_symbols
+
+    return held_symbols(get_paths())
+
+
+def today() -> datetime.date:
+    """The date in Pakistan."""
+    return datetime.datetime.now(PKT_TZ).date()
+
+
+def _followed_and_owned() -> list[str]:
+    return sorted({*symbols(), *own_symbols()})
+
+
+@st.cache_data(ttl=CACHE_TTL_SECONDS, show_spinner=False)
+def company_notices() -> pd.DataFrame:
+    from psx_predictor.companies.notices import load_notices
+
+    return load_notices(get_paths())
+
+
+@st.cache_data(ttl=CACHE_TTL_SECONDS, show_spinner=False)
+def company_figures(symbol: str) -> pd.DataFrame:
+    """Sales, profit and EPS of one stock, newest first, beside the year before."""
+    from psx_predictor.companies.figures import compared, load_figures
+
+    return compared(load_figures(get_paths()), symbol)
+
+
+@st.cache_data(ttl=CACHE_TTL_SECONDS, show_spinner=False)
+def company_results() -> pd.DataFrame:
+    """The newest result of every followed and owned stock, best change first."""
+    from psx_predictor.companies.figures import load_figures
+    from psx_predictor.companies.results import results_table
+
+    figures = load_figures(get_paths())
+    return results_table(figures, company_notices(), today(), _followed_and_owned())
+
+
+@st.cache_data(ttl=CACHE_TTL_SECONDS, show_spinner=False)
+def coming_events() -> pd.DataFrame:
+    """Payouts and meetings of followed and owned stocks in the next 60 days."""
+    from psx_predictor.companies.events import coming_up
+
+    return coming_up(get_paths(), _followed_and_owned(), today(), company_notices())
+
+
+@st.cache_data(ttl=CACHE_TTL_SECONDS, show_spinner=False)
+def past_payouts() -> pd.DataFrame:
+    """Payouts of followed and owned stocks that have gone ex, newest first."""
+    from psx_predictor.companies.events import past_payouts as past
+
+    closes = {}
+    for sym in _followed_and_owned():
+        frame = prices(sym)
+        if not frame.empty:
+            days = pd.to_datetime(frame["trade_date"]).dt.strftime("%Y-%m-%d")
+            closes[sym] = pd.Series(frame["close"].to_numpy(dtype=float), index=days)
+    return past(get_paths(), _followed_and_owned(), today(), closes)
 
 
 def refresh() -> None:

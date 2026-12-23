@@ -15,6 +15,7 @@ STANDARD_DATA_DIRS = [
     "processed/macro",
     "processed/flows",
     "processed/index",
+    "processed/companies",
     "features/technical",
     "features/news",
     "features/combined",

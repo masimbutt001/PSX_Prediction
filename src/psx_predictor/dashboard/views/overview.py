@@ -306,6 +306,24 @@ with right:
             )
             st.caption("Footprints in price and volume, not proof of who traded.")
 
+    coming = state.coming_events().head(5)
+    with st.container(border=True):
+        section_title("Coming up", "ov_calendar")
+        if coming.empty:
+            st.caption("No dividend or meeting is listed for your stocks yet.")
+        else:
+            st.html(
+                "".join(
+                    f'<div class="psx-row" style="align-items:flex-start">'
+                    f'<b style="min-width:64px">{text(e.symbol)}</b><div><div>{text(e.what)}</div>'
+                    f'<div class="psx-muted" style="font-size:12px">'
+                    f"{pd.Timestamp(e.date):%a %d %b}{text(' · ' + e.note if e.note else '')}"
+                    "</div></div></div>"
+                    for e in coming.itertuples(index=False)
+                )
+            )
+        st.page_link("views/calendar.py", label="Open the calendar", icon=":material/event:")
+
     headlines = state.news(limit=5)
     with st.container(border=True):
         section_title("Latest news", "ov_news")

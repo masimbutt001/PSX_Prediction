@@ -83,6 +83,47 @@ HELP: dict[str, HelpTopic] = {
         **Limits:** a crash can be worse than anything in the last year.
         """,
     ),
+    "cal_coming": _t(
+        "Coming dividends and meetings",
+        """
+        **What it is:** everything listed for your stocks in the next 60 days. The list comes
+        from SCS Trade and is read again on every daily run.
+
+        - **Dividend, bonus or right issue:** the date is the first day on which a buyer no
+          longer gets it. The details name the last day to buy with it.
+        - **Board meets on the results:** the company will publish its profit on that day. Prices
+          often move more than usual around it.
+        - **Shareholders' meeting:** usually only votes and formalities.
+
+        A meeting that is moved or called off disappears from the list after the next daily run.
+        """,
+    ),
+    "cal_results": _t(
+        "Newest results",
+        """
+        **What it is:** the last quarter or year each company has reported, with the largest
+        improvement first.
+
+        **How to read it:** the change compares the earnings per share with the same period one
+        year before. When a loss was made a year before, the change is measured against the size
+        of that loss, so it can look very large.
+
+        **Careful:** the market often expects a result already. A good number does not mean that
+        the price will rise, and this table is not used by the forecast.
+        """,
+    ),
+    "cal_payouts": _t(
+        "Newest payouts",
+        """
+        **What it is:** dividends, bonus shares and right issues that have already started, newest
+        first.
+
+        **How to read it:** companies announce a payout in percent of the face value of the
+        share, not of its price. Where the face value is known, the amount in rupees is shown.
+        The last column divides the dividend by the share price on the day before. Taxes are not
+        taken off.
+        """,
+    ),
     "my_table": _t(
         "Your stocks",
         """
@@ -100,9 +141,9 @@ HELP: dict[str, HelpTopic] = {
     "my_checks": _t(
         "Things to check",
         """
-        **What it is:** points about your shares that are easy to miss: one stock or one sector
-        that is very large, a stock that is no longer in the KMI-30 list, an old price, or bonus
-        shares that arrived after you entered your numbers.
+        **What it is:** points about your shares that are easy to miss: a coming dividend or
+        meeting, one stock or one sector that is very large, a stock that is no longer in the
+        KMI-30 list, an old price, or bonus shares that arrived after you entered your numbers.
 
         **What to do:** read them and decide for yourself. Nothing is changed for you.
         """,
@@ -311,6 +352,18 @@ HELP: dict[str, HelpTopic] = {
         volume traded on up days. A low score means the opposite. It shows footprints in
         the daily bars, not who traded, so open the stock and check the reasons. The daily
         run also saves the full list to the reports folder.
+        """,
+    ),
+    "ov_calendar": _t(
+        "Coming up",
+        """
+        **What it is:** the next five dividends and meetings of the stocks you follow or own.
+
+        **How to read it:** the date of a dividend is the first day on which a buyer no longer
+        gets it. To receive the dividend you must have bought by the day named below it. The
+        share price usually opens lower on that date by about the size of the dividend.
+
+        The Calendar page shows all of them, with the newest results and payouts.
         """,
     ),
     "ov_news": _t(
@@ -544,6 +597,22 @@ HELP: dict[str, HelpTopic] = {
         session's close is not in the data yet. **Late** means it was made after that session
         had opened, so it does not count. A BUY is correct if the stock rose, a SELL if
         it was flat or fell, and a HOLD if it moved less than 0.75%.
+        """,
+    ),
+    "sd_results": _t(
+        "Results and dividends",
+        """
+        **What it is:** what this company sold, earned and paid out, as listed by PSX.
+
+        - **Earned per share** is the profit after tax divided by the number of shares.
+        - **Against a year before** compares with the same quarter or year one year earlier,
+          because many businesses have strong and weak seasons.
+        - **Q1 2027** means the first quarter of the company's own financial year 2027. For most
+          PSX companies that year runs from July 2026 to June 2027.
+        - **Part of the price** is the dividend divided by the share price just before it.
+
+        A quarter gets its comparison once figures for the same quarter of the year before are
+        saved, so older quarters can be empty.
         """,
     ),
     "sd_news": _t(

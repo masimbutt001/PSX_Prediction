@@ -1,6 +1,7 @@
 """PSX Data Portal (DPS) official company announcements collector and parser."""
 
 import datetime
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Optional
@@ -10,7 +11,9 @@ import pandas as pd
 from bs4 import BeautifulSoup, Tag
 from loguru import logger
 
+from psx_predictor.companies.figures import parse_figures, save_figures
 from psx_predictor.config.loader import load_config
+from psx_predictor.news.calendar import PKT_TZ
 from psx_predictor.news.schemas import RawAnnouncement
 from psx_predictor.storage.parquet_io import read_parquet, write_parquet_atomic
 from psx_predictor.storage.paths import ensure_directories
@@ -23,6 +26,7 @@ class DPSAnnouncementsResult:
     total_fetched: int = 0
     new_announcements_added: int = 0
     duplicates_skipped: int = 0
+    new_figures: int = 0  # quarters and years with new sales, profit and EPS
     symbol_filter: Optional[str] = None
     announcements: list[RawAnnouncement] = field(default_factory=list)
 
@@ -42,6 +46,12 @@ class DPSAnnouncementsCollector:
     BASE_URL = "https://dps.psx.com.pk"
     DEFAULT_TIMEOUT = 15.0
     DATE_ONLY_TIME = "11:59 PM"
+
+    # Be gentle with PSX: one company page at a time, a pause between pages, a longer one
+    # after an error, and no more requests once several pages in a row have failed.
+    PAGE_PAUSE_SECONDS = 4.0
+    PAGE_BACKOFF_SECONDS = 20.0
+    MAX_FAILURES_IN_A_ROW = 3
 
     DEFAULT_HEADERS = {
         "User-Agent": (
@@ -192,7 +202,7 @@ class DPSAnnouncementsCollector:
     def fetch_company_announcements(
         self, symbols: list[str], dry_run: bool = False
     ) -> DPSAnnouncementsResult:
-        """Read announcements from each company's PSX Data Portal page, then dedupe and save.
+        """Read each company's PSX Data Portal page: new notices, sales, profit and EPS.
 
         Used when the announcements search endpoint refuses requests (it returns HTTP 403
         to scripts), because company pages are plain HTML that still loads.
@@ -206,17 +216,28 @@ class DPSAnnouncementsCollector:
             should_close = True
 
         parsed: list[RawAnnouncement] = []
+        figures: list[pd.DataFrame] = []
         failures: list[str] = []
+        in_a_row = 0
         try:
-            for raw_sym in symbols:
+            for i, raw_sym in enumerate(symbols):
                 sym = raw_sym.strip().upper()
+                if in_a_row >= self.MAX_FAILURES_IN_A_ROW:
+                    failures.extend(s.strip().upper() for s in symbols[i:])
+                    logger.warning(f"PSX is not answering: skipped {len(symbols) - i} pages")
+                    break
+                if i:
+                    time.sleep(self.PAGE_BACKOFF_SECONDS if in_a_row else self.PAGE_PAUSE_SECONDS)
                 try:
                     resp = client.get(f"{self.BASE_URL}/company/{sym}")
                     resp.raise_for_status()
                     parsed.extend(self.parse_company_page(resp.text, sym))
+                    figures.append(parse_figures(resp.text, sym))
+                    in_a_row = 0
                 except Exception as exc:
                     logger.warning(f"Could not read PSX company page for {sym}: {exc}")
                     failures.append(sym)
+                    in_a_row += 1
         finally:
             if should_close:
                 client.close()
@@ -225,6 +246,11 @@ class DPSAnnouncementsCollector:
             raise RuntimeError(f"PSX company pages unreachable for {', '.join(failures)}")
         result.total_fetched = len(parsed)
         self._store_new(parsed, result, dry_run)
+        found = [f for f in figures if not f.empty]
+        if found and not dry_run:
+            today = datetime.datetime.now(PKT_TZ).date()
+            fresh = pd.concat(found, ignore_index=True)
+            result.new_figures = save_figures(self.storage_paths, fresh, today)
         return result
 
     def _store_new(

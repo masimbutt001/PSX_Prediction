@@ -221,11 +221,14 @@ class DailyPipelineRunner:
         if dry_run:
             return "[DRY-RUN] Simulated news collection and sentiment scoring"
 
+        from psx_predictor.companies.events import update_events
         from psx_predictor.news.dps_announcements import DPSAnnouncementsCollector
         from psx_predictor.news.processor import NewsNLPProcessor
         from psx_predictor.news.rss_collector import RSSNewsCollector
 
         symbols = self._target_symbols or [s.symbol for s in self.config.get_enabled_stocks()]
+        if not self._target_symbols:
+            symbols = [*symbols, *self._extra_price_symbols(symbols)]
         rss_col = RSSNewsCollector(storage_paths=self.paths)
         dps_col = DPSAnnouncementsCollector(storage_paths=self.paths)
         processor = NewsNLPProcessor(storage_paths=self.paths)
@@ -250,11 +253,21 @@ class DailyPipelineRunner:
                 step_name="collect_news_dps",
             )
             parts.append(f"{dps_res.new_announcements_added} DPS")
+            if dps_res.new_figures:
+                parts.append(f"{dps_res.new_figures} new quarters or years of company figures")
         except Exception as exc:
             errors.append(f"PSX announcements: {exc}")
 
         if not parts:
             raise RuntimeError("All news sources failed. " + "; ".join(errors))
+
+        try:
+            events = self._execute_with_retry(
+                lambda: update_events(self.paths), step_name="collect_events"
+            )
+            parts.append(f"calendar (payouts: {events['payouts']}, meetings: {events['meetings']})")
+        except Exception as exc:
+            errors.append(f"dividend and meeting calendar: {exc}")
 
         proc_res = processor.process_all(dry_run=False)
         msg = f"Ingested {', '.join(parts)}, created {proc_res.new_signals_created} signals"
