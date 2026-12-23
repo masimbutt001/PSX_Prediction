@@ -8,7 +8,7 @@
 
 An institutional-grade, end-to-end quantitative analytics, machine learning, and automated predictive modeling platform designed specifically for the **Pakistan Stock Exchange (PSX)**.
 
-The platform explicitly incorporates local market microstructures (daily price limits of $\pm10\%$, Friday split prayer sessions, high-dividend corporate actions, and transaction friction), combining historical price action, multi-modal feature engineering, FinBERT financial sentiment NLP, macroeconomic indicator synchronization, and a stacked meta-learner ensemble.
+The platform explicitly incorporates local market microstructures (daily price limits of $\pm10\%$, Friday split prayer sessions, high-dividend corporate actions, and transaction friction), combining historical price action, multi-modal feature engineering, rule-based news reading, macroeconomic indicator synchronization, and a stacked meta-learner ensemble.
 
 ---
 
@@ -41,7 +41,7 @@ The platform explicitly incorporates local market microstructures (daily price l
 - **PSX Microstructure Fidelity:** Daily price limits as they applied on each date ($\pm7.5\%$ until May 2024, raised in steps to $\pm10\%$ by 22 July 2024, or Re 1 if larger), high-dividend cash/bonus adjustments, realistic Pakistani broker commission structures (0.15% fee/commission model with regulatory turnover levies), and Friday split session timings.
 - **Local-First Analytical Engine:** High-performance columnar storage using Apache Parquet with atomic write swaps and in-process DuckDB analytical SQL execution.
 - **Zero Look-Ahead Bias:** Strict point-in-time chronological joins for all technical, news sentiment, and macroeconomic variables.
-- **Multi-Modal Feature Fusion:** Dynamic point-in-time fusion of 25+ technical indicators, FinBERT NLP sentiment scores, corporate announcement categories, USD/PKR exchange rates, SBP policy rates, KIBOR, and Brent crude oil.
+- **Multi-Modal Feature Fusion:** Dynamic point-in-time fusion of 25+ technical indicators, rule-based news sentiment, corporate announcement categories, USD/PKR exchange rates, SBP policy rates, KIBOR, and Brent crude oil.
 - **Stacking Meta-Learner Ensemble:** Out-of-fold probability weight optimization blending specialized base classifiers (Random Forest, LightGBM, XGBoost, and Logistic Regression).
 - **Automated Operational Daemon:** Session-aligned APScheduler cron triggers configured for Pakistan Standard Time (`Asia/Karachi`):
   - **Monday – Thursday:** Market close at 15:30 PKT $\to$ Automated pipeline runs at 17:00 PKT.
@@ -62,7 +62,7 @@ flowchart TD
 
     subgraph Feature Engineering
         B1 --> C1[Technical Indicators<br/>RSI, MACD, BB, ATR, MAs]
-        B2 --> C2[FinBERT NLP<br/>Sentiment & Entity Extraction]
+        B2 --> C2[News rules<br/>Subject, Relevance & Sentiment]
         B3 --> C3[Macro Ingestion<br/>USD/PKR, Brent, KIBOR]
         C1 & C2 & C3 --> C4[MultiModalFeatureMerger<br/>Point-in-Time Fusion]
     end
@@ -235,7 +235,7 @@ uv run psx news collect
 # Collect DPS announcements only
 uv run psx news collect --source dps --count 50
 
-# Run FinBERT sentiment analysis and entity extraction on collected news
+# Read collected news: which company it is about, whether it is relevant, good or bad
 uv run psx news process
 
 # Run news extraction in dry-run mode
@@ -466,7 +466,7 @@ The automated operational routine runs on APScheduler aligned with PSX post-mark
 
 1. **Topological Pipeline Sequence (Step 1 to 6)**:
    - **Step 1: `UPDATE_PRICES`**: Fetches today's closing prices for all enabled stocks.
-   - **Step 2: `COLLECT_NEWS`**: Ingests new articles via RSS & corporate announcements via DPS, scoring sentiment with FinBERT.
+   - **Step 2: `COLLECT_NEWS`**: Ingests new articles via RSS & corporate announcements via DPS, then reads each headline by rules (company, relevance, sentiment).
    - **Step 3: `UPDATE_MACRO`**: Synchronizes USD/PKR, Brent crude, KIBOR, and policy rates.
    - **Step 4: `BUILD_FEATURES`**: Generates updated technical indicators and merged multi-modal feature matrices.
    - **Step 5: `GENERATE_PREDICTIONS`**: Runs stacking ensemble forward inference across active universe and logs to registry.

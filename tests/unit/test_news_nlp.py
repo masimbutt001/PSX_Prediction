@@ -7,9 +7,11 @@ import pytest
 from typer.testing import CliRunner
 
 from psx_predictor.cli.main import app
+from psx_predictor.dashboard.data import load_news
 from psx_predictor.news.classifier import EventCategory, EventClassifier
 from psx_predictor.news.entity_matcher import EntityMatcher
 from psx_predictor.news.processor import NewsNLPProcessor
+from psx_predictor.news.relevance import scope_of
 from psx_predictor.news.sentiment import FinancialSentimentAnalyzer
 from psx_predictor.storage.parquet_io import read_parquet, write_parquet_atomic
 
@@ -106,8 +108,8 @@ class TestFinancialSentimentAnalyzer:
         res = analyzer.analyze("Record profit surge and dividend increase boost investor optimism")
         assert res.score > 0.10
         assert res.label == "POSITIVE"
-        assert "profit" in res.positive_tokens
-        assert "surge" in res.positive_tokens
+        assert "profit surge" in res.positive_tokens
+        assert "dividend increase" in res.positive_tokens
 
     def test_negative_sentiment(self) -> None:
         analyzer = FinancialSentimentAnalyzer()
@@ -117,7 +119,7 @@ class TestFinancialSentimentAnalyzer:
         assert res.score < -0.10
         assert res.label == "NEGATIVE"
         assert "loss" in res.negative_tokens
-        assert "plunge" in res.negative_tokens
+        assert "revenue plunge" in res.negative_tokens
 
     def test_negation_awareness(self) -> None:
         analyzer = FinancialSentimentAnalyzer()
@@ -226,3 +228,160 @@ class TestCLIIntegration:
         assert res_status.exit_code == 0
         assert "Storage Status" in res_status.stdout
         assert "Processed" in res_status.stdout
+
+
+class TestHeadlineReading:
+    """Direction words need their subject: what rises or falls decides good or bad."""
+
+    @pytest.mark.parametrize(
+        "headline",
+        [
+            "PSX: volatility at bourse, KSE-100 down over 600 points",
+            "Profit-taking drags PSX below 178,000",
+            "Stocks falter on geopolitical uncertainty",
+            "Stocks end lower as political uncertainty halts recovery",
+            "Tranche fails to lift sentiment on PSX",
+            "Petrol price up Re1 per litre, diesel rate remains unchanged",
+            "November inflation edges up to 9.7pc",
+            "Trade deficit widens by 26pc",
+            "High energy costs hit export growth",
+            "Company profit falls 20pc in first quarter",
+        ],
+    )
+    def test_bad_news(self, headline: str) -> None:
+        assert FinancialSentimentAnalyzer().analyze(headline).label == "NEGATIVE", headline
+
+    @pytest.mark.parametrize(
+        "headline",
+        [
+            "PSX: stocks trade in green, KSE-100 up 400 points",
+            "PSX edges higher amid geopolitical uncertainty",
+            "Stocks recover after political uncertainty eases",
+            "PSX bounces back after overnight losses",
+            "Short-term inflation falls to 9.9pc",
+            "Govt cuts petrol price by Rs3 per litre, keeps diesel rate unchanged",
+            "Textile exports rise 6.35pc in July-October",
+            "Current account deficit narrows sharply",
+            "Company makes gas and condensate discovery in Attock district",
+        ],
+    )
+    def test_good_news(self, headline: str) -> None:
+        assert FinancialSentimentAnalyzer().analyze(headline).label == "POSITIVE", headline
+
+    @pytest.mark.parametrize(
+        "headline",
+        [
+            "State Bank keeps policy rate unchanged at 12pc",
+            "PSX: volatility at bourse, KSE-100 settles flat",
+            "Govt raises Rs689bn via treasury bills",
+            "Company to set up LPG storage, bottling plant",
+            "Car imports surge amid lack of clarity on auto policy",
+            "Bank says no talks held on new branches",
+        ],
+    )
+    def test_neutral_news(self, headline: str) -> None:
+        assert FinancialSentimentAnalyzer().analyze(headline).label == "NEUTRAL", headline
+
+
+class TestSubjectsAndScope:
+    def test_market_report_only_mentions_companies(self) -> None:
+        body = "The KSE-100 lost 600 points. OGDC, PPL and Hubco pulled the index down."
+        got = EntityMatcher().find_subjects("PSX: KSE-100 down over 600 points", body)
+        assert got.about == []
+        assert {"OGDC", "PPL", "HUBC"} <= set(got.mentioned)
+
+    def test_headline_company_is_the_subject(self) -> None:
+        got = EntityMatcher().find_subjects("OGDC finds gas in Attock", "PPL is a partner.")
+        assert got.about == ["OGDC"]
+        assert "PPL" in got.mentioned
+
+    def test_company_named_in_the_opening_lines(self) -> None:
+        got = EntityMatcher().find_subjects(
+            "Coal terminal holds back royalties",
+            "Pakistan International Bulk Terminal Limited (PIBTL) has unpaid dues.",
+        )
+        assert got.about == ["PIBTL"]
+
+    def test_lookalike_names_are_not_matched(self) -> None:
+        m = EntityMatcher()
+        assert m.match("Teams announce signings for HBL PSL 12") == []
+        assert m.match("The bank is a subsidiary of Habib Bank AG Zurich") == []
+        assert m.match("Pakistan Petroleum Dealers Association warns of a strike") == []
+        assert m.match("Pakistan Exploration Limited (PEL) sent no data. PEL has dues.") == []
+        assert m.match("Pak Elektron Limited (PEL) sells more fridges") == ["PAEL"]
+
+    @pytest.mark.parametrize(
+        ("headline", "body", "scope"),
+        [
+            ("PSX: buying at bourse", "", "MARKET"),
+            ("Stocks recover after a weak start", "KARACHI: The KSE-100 index rose.", "MARKET"),
+            ("Stocks recover after a weak start", "NEW YORK: The Nasdaq rose.", "OTHER"),
+            ("Inflation edges up to 9.7pc", "ISLAMABAD: Prices rose in Pakistan.", "MARKET"),
+            ("Indian shares end higher", "", "OTHER"),
+            ("US consumer inflation slows", "", "OTHER"),
+            ("Gold price per tola falls in Pakistan", "", "OTHER"),
+            ("Liam Livingstone joins Karachi Kings for PSL 12", "", "OTHER"),
+        ],
+    )
+    def test_scope(self, headline: str, body: str, scope: str) -> None:
+        assert scope_of(headline, body, []) == scope
+
+
+class TestNoticeTitles:
+    @pytest.mark.parametrize(
+        ("title", "category"),
+        [
+            ("Financial Results for the Quarter Ended 2026-09-30", "EARNINGS"),
+            ("Board Meeting Other Than Financial Results", "BOARD_MEETING"),
+            ("Board Meeting for announcement of Financial Results", "BOARD_MEETING"),
+            ("Transmission of Quarterly Report for the Period Ended 30-09-2026", "REPORT_FILED"),
+            ("Credit of final cash dividend", "ADMIN"),
+            ("Notice of Corporate Briefing Session", "ADMIN"),
+            ("Financial Results for the Quarter Ended September 30, 2026 REVOKED", "ADMIN"),
+            ("Gas/Condensate Discovery at Bitrisim NorthWest-1", "DISCOVERY"),
+        ],
+    )
+    def test_category(self, title: str, category: str) -> None:
+        assert EventClassifier().classify_notice(title)[0] == category
+
+
+def test_stored_signals_are_read_again_when_the_rules_change(
+    temp_storage: dict[str, Path],
+) -> None:
+    news = pd.DataFrame(
+        [
+            {
+                "article_id": "a1",
+                "source": "Dawn",
+                "headline": "PSX: KSE-100 down 600 points",
+                "summary": "OGDC and PPL fell.",
+                "published_at": "2026-12-01T17:00:00+05:00",
+            }
+        ]
+    )
+    write_parquet_atomic(news, temp_storage["raw_news"] / "news.parquet")
+    old = pd.DataFrame(
+        [
+            {
+                "signal_id": "old",
+                "raw_id": "a1",
+                "headline": "PSX: KSE-100 down 600 points",
+                "matched_symbols": ["OGDC", "PPL"],
+                "primary_symbol": "OGDC",
+                "sentiment_label": "POSITIVE",
+            }
+        ]
+    )
+    signals = temp_storage["processed_news"] / "news_signals.parquet"
+    write_parquet_atomic(old, signals)
+    res = NewsNLPProcessor(storage_paths=temp_storage).process_all()
+    assert res.reread and res.new_signals_created == 1
+    row = read_parquet(signals).iloc[0]
+    assert row["sentiment_label"] == "NEGATIVE"
+    assert row["primary_symbol"] is None
+    assert list(row["mentioned_symbols"]) == ["OGDC", "PPL"]
+
+    # The market report shows on the stock's page as a mention, and in the general list.
+    of_stock = load_news(temp_storage, symbol="OGDC")
+    assert bool(of_stock["only_mentioned"].iloc[0])
+    assert len(load_news(temp_storage)) == 1

@@ -183,13 +183,14 @@ HELP: dict[str, HelpTopic] = {
     "ov_news": _t(
         "Latest news",
         """
-        **What it is:** the five newest headlines collected from Business Recorder, Dawn and
-        PSX company announcements.
+        **What it is:** the five newest headlines that matter here: news about a stock you
+        follow, about the PSX, or about Pakistan's economy, from Business Recorder, Dawn and
+        PSX notices. Foreign markets, sport, politics and routine notices are left out.
 
-        **How to read it:** each headline has a tag. **POS** means its words read as good
-        news, **NEG** as bad news and **NEU** as neutral. The tag comes from a word list, not
-        from reading the article, so it can miss sarcasm or context. Under each headline you
-        see the source, the stock it was matched to (or "Market") and the date.
+        **How to read it:** each headline has a tag. **POS** means it reads as good news,
+        **NEG** as bad news and **NEU** as neutral. The tag comes from rules about the words in
+        the headline, not from reading the article, so it can miss context. Under each headline
+        you see the source, the stock it is about (or "Market") and the date.
         """,
     ),
     # ------------------------------------------------------------------ stocks
@@ -398,11 +399,15 @@ HELP: dict[str, HelpTopic] = {
     "sd_news": _t(
         "News for this stock",
         """
-        **What it is:** the 15 newest headlines and announcements matched to this stock.
+        **What it is:** the 15 newest headlines and PSX notices about this stock. Items marked
+        "only names" are mostly market reports that list the stock among others, so their tag
+        is about the market and not about this company.
 
         **How to read it:** the **POS / NEG / NEU** tag and the sentiment number (from -1, very
-        negative, to +1, very positive) come from a word list applied to the headline. They are
-        a quick hint only. Read the headline itself before acting on it.
+        negative, to +1, very positive) come from rules applied to the headline. The rules know
+        that "profit up" is good and "inflation up" is bad, but they cannot judge how important
+        a story is. Meeting calls, payments and filed reports are always NEU. Read the headline
+        itself before acting on it.
         """,
     ),
     "sd_research": _t(

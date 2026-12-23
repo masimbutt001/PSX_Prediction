@@ -284,15 +284,18 @@ def test_seeded_macro_is_detected(tmp_path: Path) -> None:
 def _news() -> pd.DataFrame:
     rows = [
         ("2024-02-20T06:00:00Z", "OGDC", "Financial results for the half year", ""),
-        ("2024-02-21T06:00:00Z", "OGDC", "Board meeting outcome", ""),  # same event
-        ("2024-04-25T06:00:00Z", "OGDC", "Quarterly report", ""),
+        ("2024-02-21T06:00:00Z", "OGDC", "Profit after tax rises", ""),  # same event
+        # The report itself is sent out weeks after the results, so it is not a new event.
+        ("2024-03-20T06:00:00Z", "OGDC", "Transmission of quarterly report", "REPORT_FILED"),
+        ("2024-04-18T06:00:00Z", "OGDC", "Board meeting, financial results", "BOARD_MEETING"),
+        ("2024-04-25T06:00:00Z", "OGDC", "Financial results for the quarter", "EARNINGS"),
         ("2024-08-20T06:00:00Z", "OGDC", "Company update", "EARNINGS"),
         ("2024-05-01T06:00:00Z", "PPL", "Financial results", ""),
         ("2024-06-01T06:00:00Z", "OGDC", "New well spudded", ""),
     ]
     return pd.DataFrame(
         rows, columns=["published_at", "primary_symbol", "headline", "event_category"]
-    ).assign(matched_symbols=[[], [], [], [], [], []])
+    ).assign(matched_symbols=[[] for _ in rows])
 
 
 def test_results_dates_filters_by_stock_and_merges_nearby_notices() -> None:

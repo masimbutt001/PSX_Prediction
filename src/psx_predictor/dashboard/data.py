@@ -13,6 +13,8 @@ import numpy as np
 import pandas as pd
 
 from psx_predictor.config.schema import AppConfig
+from psx_predictor.news.classifier import ROUTINE_NOTICES
+from psx_predictor.news.relevance import OTHER
 from psx_predictor.predictions.track_record import fair_calls, scoreboard, scored_calls
 from psx_predictor.storage.parquet_io import read_parquet
 
@@ -386,7 +388,12 @@ def stale_symbols(snapshot: pd.DataFrame) -> list[str]:
 def load_news(
     paths: dict[str, Path], symbol: Optional[str] = None, limit: int = 20
 ) -> pd.DataFrame:
-    """Processed news signals (headline, source, sentiment), newest first."""
+    """Processed news signals (headline, source, sentiment), newest first.
+
+    Without a symbol only relevant items are returned: followed companies, the PSX and the
+    Pakistani economy, without routine notices. With a symbol, items that only name the
+    stock (market reports) are included and have ``only_mentioned`` set.
+    """
     f = paths["processed_news"] / "news_signals.parquet"
     if not f.exists():
         return pd.DataFrame()
@@ -398,14 +405,24 @@ def load_news(
         return df
     if symbol:
 
-        def mentions(row: pd.Series) -> bool:
-            syms = row.get("matched_symbols")
-            in_list = syms is not None and symbol in list(syms)
-            return bool(row.get("primary_symbol") == symbol or in_list)
+        def named_in(column: str) -> pd.Series:
+            if column not in df.columns:
+                return pd.Series(False, index=df.index)
+            return df[column].map(
+                lambda v: v is not None and not isinstance(v, (str, float)) and symbol in list(v)
+            )
 
-        df = df[df.apply(mentions, axis=1)]
+        about = (df["primary_symbol"] == symbol) | named_in("matched_symbols")
+        listed = named_in("mentioned_symbols")
+        df = df.assign(only_mentioned=~about)[about | listed]
+    elif "scope" in df.columns:
+        df = df[(df["scope"] != OTHER) & ~df["event_category"].isin(ROUTINE_NOTICES)]
     sort_key = pd.to_datetime(df["published_at"], errors="coerce", utc=True)
     df = df.assign(_ts=sort_key).sort_values("_ts", ascending=False).drop(columns="_ts")
+    if "only_mentioned" in df.columns:
+        # Market reports come several times a day; keep room for the company's own news.
+        extra = df["only_mentioned"] & (df["only_mentioned"].cumsum() > max(limit // 3, 1))
+        df = df[~extra]
     return df.head(limit).reset_index(drop=True)
 
 

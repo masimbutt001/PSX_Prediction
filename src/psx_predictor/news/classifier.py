@@ -14,6 +14,10 @@ class EventCategory(str, Enum):
     PRODUCTION_CHANGE = "PRODUCTION_CHANGE"
     REGULATORY = "REGULATORY"
     MACRO_INTEREST_RATE = "MACRO_INTEREST_RATE"
+    # PSX notices only
+    BOARD_MEETING = "BOARD_MEETING"  # a meeting is called or postponed
+    REPORT_FILED = "REPORT_FILED"  # the printed report, days or weeks after the results
+    ADMIN = "ADMIN"  # briefings, general meetings, payments, Shariah disclosures
     OTHER = "OTHER"
 
 
@@ -30,7 +34,6 @@ CATEGORY_PATTERNS: dict[EventCategory, list[str]] = {
         r"\bfinancial\s+statements?\b",
         r"\brevenue\s+(?:surge|growth|drop|decline|jumps?)\b",
         r"\bprofit\s+(?:surges?|plunges?|jumps?|falls?|gains?)\b",
-        r"\bboard\s+meeting\b.*financial",
     ],
     EventCategory.DIVIDEND: [
         r"\bcash\s+dividend\b",
@@ -57,6 +60,8 @@ CATEGORY_PATTERNS: dict[EventCategory, list[str]] = {
         r"\bmmscfd\b",
         r"\bbopd\b",
         r"\breserves?\s+discovered\b",
+        r"\b(?:gas|oil|condensate|hydrocarbon)\b.{0,30}\bdiscover(?:y|ies)\b",
+        r"\bdiscovers?\b.{0,30}\b(?:gas|oil|condensate|hydrocarbon)",
     ],
     EventCategory.PRODUCTION_CHANGE: [
         r"\bplant\s+shutdown\b",
@@ -93,6 +98,39 @@ CATEGORY_PATTERNS: dict[EventCategory, list[str]] = {
         r"\bcurrent\s+account\s+(?:deficit|surplus)\b",
     ],
 }
+
+
+# Titles of PSX notices follow fixed wording, so they are read by rule, first match wins.
+NOTICE_RULES: list[tuple[EventCategory, str]] = [
+    (EventCategory.ADMIN, r"\brevoked\b"),
+    (EventCategory.DISCOVERY, r"\bdiscover(?:y|ies)\b"),
+    (
+        EventCategory.ADMIN,
+        r"\b(?:briefing sessions?|cbs|shariah disclosures?|general meetings?|agm|eogm?|"
+        r"unclaimed dividends?|video recording|newspaper|press clippings?|text of advert|"
+        r"resolutions? passed|auditors? certificate|extension in (?:the )?time)\b",
+    ),
+    (
+        EventCategory.ADMIN,
+        r"\b(?:credit|payment|dispatch|publication|published)\b.*\bdividend\b",
+    ),
+    (
+        EventCategory.BOARD_MEETING,
+        r"\bother than financial results?\b|\bboard meeting\b|\bboard of directors\b|"
+        r"\bmeeting of (?:the )?board\b|\bclosed period\b",
+    ),
+    (EventCategory.REPORT_FILED, r"\btransmission of\b|\b(?:annual|quarterly) report\b"),
+    (EventCategory.EARNINGS, r"\bfinancial results?\b"),
+    (EventCategory.DIVIDEND, r"\bdividend\b|\bbook closure\b"),
+    (EventCategory.BONUS_ISSUE, r"\bbonus\b|\brights? (?:issue|shares?)\b"),
+]
+
+
+# Notices whose title carries no good or bad news.
+ROUTINE_NOTICES: frozenset[str] = frozenset(
+    c.value
+    for c in (EventCategory.ADMIN, EventCategory.BOARD_MEETING, EventCategory.REPORT_FILED)
+)
 
 
 class EventClassifier:
@@ -148,3 +186,16 @@ class EventClassifier:
         # Calculate confidence: higher when distinct matches exist
         confidence = min(0.6 + (max_score * 0.15), 0.95)
         return top_cat.value, round(confidence, 2)
+
+    def classify_notice(self, title: str) -> tuple[str, float]:
+        """Category of a PSX notice from its title.
+
+        A call for a board meeting, the results themselves, and the printed report sent
+        out later are three different events, although all of them say "financial".
+        """
+        if not title or not title.strip():
+            return EventCategory.OTHER.value, 0.0
+        for category, pattern in NOTICE_RULES:
+            if re.search(pattern, title, re.IGNORECASE):
+                return category.value, 0.9
+        return self.classify(title)
