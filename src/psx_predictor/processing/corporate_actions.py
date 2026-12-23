@@ -56,7 +56,9 @@ def _snap_ratio(raw: float) -> float:
 
 
 def infer_split_ratios(
-    df: pd.DataFrame, max_gap: float = MAX_SESSION_GAP
+    df: pd.DataFrame,
+    max_gap: float = MAX_SESSION_GAP,
+    explained: Optional[set[int]] = None,
 ) -> tuple[pd.DataFrame, list[tuple[Any, float]]]:
     """Fill `split_ratio` for sessions whose open gaps beyond what PSX allows.
 
@@ -67,6 +69,7 @@ def infer_split_ratios(
     Args:
         df: Chronologically sorted daily prices with 'trade_date', 'open', 'close'.
         max_gap: Smallest opening gap (as a fraction) treated as a corporate action.
+        explained: Row positions whose gap has a known cause (a very large dividend).
 
     Returns:
         (copy of df with `split_ratio` filled, list of (trade_date, ratio) found).
@@ -85,7 +88,10 @@ def infer_split_ratios(
     known = (out["split_ratio"] - 1.0).abs() > 1e-4
     hits = out.index[((gap < 1.0 - max_gap) | (gap > 1.0 / (1.0 - max_gap))) & ~known & gap.notna()]
     events: list[tuple[Any, float]] = []
+    skip = {out.index[i] for i in explained or set()}
     for idx in hits:
+        if idx in skip:
+            continue
         raw = float(prev_close.loc[idx] / open_px.loc[idx])
         if not np.isfinite(raw) or raw <= 0:
             continue
@@ -101,8 +107,12 @@ PIN_WINDOW_SESSIONS = 10
 # Largest |log(gap / ratio)| still accepted as the action's gap (a normal day moves the
 # open by a few percent on top of the adjustment).
 PIN_TOLERANCE = 0.06
-# A recorded dividend above this share of the previous close is treated as bad data.
+# A recorded dividend above this share of the previous close is treated as bad data,
+# unless the opening gap of that session shows it was really paid.
 MAX_DIVIDEND_YIELD = 0.30
+# How far the open may sit from (previous close - dividend) for the dividend to count as
+# the cause of the gap: one session's price limit plus rounding.
+DIVIDEND_GAP_TOLERANCE = 0.12
 
 
 def _session_dates(df: pd.DataFrame) -> pd.Series:
@@ -190,11 +200,55 @@ def apply_known_splits(
     return out, events, notes
 
 
-def apply_known_dividends(df: pd.DataFrame, known: pd.DataFrame) -> tuple[pd.DataFrame, int]:
+def undo_dividend_gaps(
+    df: pd.DataFrame, known: pd.DataFrame, max_gap: float = MAX_SESSION_GAP
+) -> tuple[pd.DataFrame, set[int]]:
+    """Find gaps that a very large recorded dividend explains, and clear any guessed split.
+
+    A Rs 10 dividend on a Rs 27 share opens 37% lower, which looks like a split when only
+    prices are known. Sessions with a recorded split nearby are left alone.
+
+    Returns (copy of df with those sessions back at split ratio 1, their row positions).
+    """
+    out = df.copy()
+    found: set[int] = set()
+    if out.empty or known is None or known.empty or "split_ratio" not in out.columns:
+        return out, found
+    divs = known[known["kind"] == "dividend"]
+    split_days = [d for d in known.loc[known["kind"] == "split", "ex_date"]]
+    dates = _session_dates(out)
+    close = out["close"].astype(float).to_numpy()
+    opens = (out["open"] if "open" in out.columns else out["close"]).fillna(out["close"])
+    open_px = opens.astype(float).to_numpy()
+    ratios = out["split_ratio"].fillna(1.0).astype(float).to_numpy().copy()
+    for _, ev in divs.iterrows():
+        day = ev["ex_date"]
+        if day <= dates.iloc[0] or day > dates.iloc[-1]:
+            continue
+        if any(abs((day - s).days) <= PIN_WINDOW_SESSIONS for s in split_days):
+            continue
+        i = int(np.flatnonzero((dates >= day).to_numpy())[0])
+        amount = float(ev["value"])
+        if str(ev.get("basis", "")) == "current" and i + 1 < len(ratios):
+            amount *= float(np.prod(ratios[i + 1 :]))
+        prev = close[i - 1]
+        if not (0 < amount < prev) or open_px[i] / prev > 1.0 - max_gap:
+            continue
+        if abs(open_px[i] / (prev - amount) - 1.0) <= DIVIDEND_GAP_TOLERANCE:
+            ratios[i] = 1.0
+            found.add(i)
+    out["split_ratio"] = ratios
+    return out, found
+
+
+def apply_known_dividends(
+    df: pd.DataFrame, known: pd.DataFrame, confirmed: Optional[set[int]] = None
+) -> tuple[pd.DataFrame, int]:
     """Set `dividend_amount` (PKR per share as traded that day) for recorded dividends.
 
     Yahoo divides old dividends by every later split, so a "current" basis amount is
-    multiplied back by the splits recorded on or after its date. Returns
+    multiplied back by the splits recorded on or after its date. ``confirmed`` holds row
+    positions whose opening gap proves an unusually large dividend. Returns
     (copy of df, number of sessions whose dividend changed).
     """
     out = df.copy()
@@ -230,7 +284,8 @@ def apply_known_dividends(df: pd.DataFrame, known: pd.DataFrame) -> tuple[pd.Dat
             not np.isfinite(amount)
             or amount <= 0
             or prev <= 0
-            or amount / prev > MAX_DIVIDEND_YIELD
+            or amount >= prev
+            or (amount / prev > MAX_DIVIDEND_YIELD and i not in (confirmed or set()))
         ):
             continue
         target[i] += amount
@@ -251,7 +306,8 @@ def apply_corporate_actions(
 
     1. Recorded splits/bonus issues (``known``; by default read for the frame's symbol
        from `processing.known_actions`) are pinned to their price gaps.
-    2. Remaining opening gaps beyond what PSX allows are inferred as splits.
+    2. Remaining opening gaps beyond what PSX allows are inferred as splits, except where
+       a very large recorded dividend explains the gap.
     3. Recorded cash dividends set `dividend_amount`.
     4. Sessions that closed at the daily price limit are marked again from the raw prices.
 
@@ -276,12 +332,14 @@ def apply_corporate_actions(
     events: list[tuple[Any, float]] = []
     notes: list[str] = []
     div_changes = 0
+    paid: set[int] = set()
     if known is not None and not known.empty and "trade_date" in work.columns:
         work, events, notes = apply_known_splits(work, known)
-    work, inferred = infer_split_ratios(work, max_gap=max_gap)
+        work, paid = undo_dividend_gaps(work, known, max_gap=max_gap)
+    work, inferred = infer_split_ratios(work, max_gap=max_gap, explained=paid)
     events.extend(inferred)
     if known is not None and not known.empty and "trade_date" in work.columns:
-        work, div_changes = apply_known_dividends(work, known)
+        work, div_changes = apply_known_dividends(work, known, confirmed=paid)
     has_splits = ((work["split_ratio"] - 1.0).abs() > 1e-4).any()
     has_divs = "dividend_amount" in work.columns and (work["dividend_amount"].fillna(0) > 0).any()
     if has_splits or has_divs:
