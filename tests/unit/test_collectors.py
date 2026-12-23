@@ -18,31 +18,57 @@ from psx_predictor.collectors.composite import CompositeCollector
 from psx_predictor.collectors.dps_collector import DPSCollector
 from psx_predictor.collectors.scs_collector import SCSTradeCollector
 from psx_predictor.collectors.yahoo_collector import YahooCollector
+from psx_predictor.price_limits import limit_fraction
 
 
 # ---------------------------------------------------------------------------
 # 1. Circuit Breaker Calculations
 # ---------------------------------------------------------------------------
-def test_calculate_circuit_locks():
-    """Verify circuit lock limit calculations (+/-7.5% flat price action)."""
-    df = pd.DataFrame(
-        [
-            {"close": 100.0, "high": 102.0, "low": 99.0},
-            {"close": 107.5, "high": 107.5, "low": 107.5},  # Upper lock (+7.5%)
-            {"close": 108.0, "high": 110.0, "low": 105.0},  # Normal trading
-            {"close": 99.9, "high": 99.9, "low": 99.9},  # Lower lock (-7.5%)
-        ]
-    )
+def _bars(start: str, *rows: tuple[float, float, float]) -> pd.DataFrame:
+    """Sessions from ``start`` as (close, high, low)."""
+    days = pd.bdate_range(start, periods=len(rows)).date
+    return pd.DataFrame(rows, columns=["close", "high", "low"]).assign(trade_date=days)
 
-    result = calculate_circuit_locks(df)
-    assert bool(result["is_upper_lock"].iloc[1]) is True
-    assert bool(result["is_lower_lock"].iloc[1]) is False
 
-    assert bool(result["is_upper_lock"].iloc[2]) is False
-    assert bool(result["is_lower_lock"].iloc[2]) is False
+def _locks(df: pd.DataFrame) -> list[str]:
+    out = calculate_circuit_locks(df)
+    return [
+        "up" if u else "down" if d else "-"
+        for u, d in zip(out["is_upper_lock"], out["is_lower_lock"], strict=True)
+    ]
 
-    assert bool(result["is_upper_lock"].iloc[3]) is False
-    assert bool(result["is_lower_lock"].iloc[3]) is True
+
+def test_locks_use_the_limit_of_the_day():
+    """7.5% before 27 May 2024, 10% since 22 July 2024, in steps between."""
+    seven_half = [(100.0, 101.0, 99.0), (107.5, 107.5, 100.5)]
+    ten = [(100.0, 101.0, 99.0), (110.0, 110.0, 100.5)]
+    assert _locks(_bars("2024-01-08", *seven_half)) == ["-", "up"]
+    assert _locks(_bars("2026-01-05", *seven_half)) == ["-", "-"]
+    assert _locks(_bars("2026-01-05", *ten)) == ["-", "up"]
+    assert [
+        limit_fraction(d)
+        for d in ("2024-05-24", "2024-05-27", "2024-06-10", "2024-06-24", "2024-07-08")
+    ] == [0.075, 0.08, 0.085, 0.09, 0.095]
+    assert limit_fraction("2024-07-22") == 0.10
+
+
+def test_locked_means_closing_at_the_limit():
+    """A wide day still locks when it closes at the limit; touching it is not enough."""
+    lower = _bars("2026-01-05", (200.0, 201.0, 199.0), (180.0, 199.0, 180.0))
+    assert _locks(lower) == ["-", "down"]
+    came_back = _bars("2026-01-05", (200.0, 201.0, 199.0), (216.0, 220.0, 201.0))
+    assert _locks(came_back) == ["-", "-"]
+
+
+def test_cheap_shares_may_move_one_rupee():
+    assert _locks(_bars("2026-01-05", (6.0, 6.1, 5.9), (7.0, 7.0, 6.0))) == ["-", "up"]
+    assert _locks(_bars("2026-01-05", (6.0, 6.1, 5.9), (6.6, 6.6, 6.0))) == ["-", "-"]
+
+
+def test_bonus_issue_is_not_a_lock():
+    bars = _bars("2026-01-05", (100.0, 101.0, 99.0), (50.5, 51.0, 49.0), (55.55, 55.55, 50.0))
+    assert _locks(bars) == ["-", "-", "up"]
+    assert _locks(bars.assign(split_ratio=[1.0, 2.0, 1.0])) == ["-", "-", "up"]
 
 
 # ---------------------------------------------------------------------------

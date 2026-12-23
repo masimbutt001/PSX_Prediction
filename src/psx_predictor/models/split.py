@@ -80,6 +80,31 @@ DEFAULT_TECHNICAL_FEATURES: list[str] = [
     "rsi_hs",
 ]
 
+# Features quoted in rupees or shares. They follow the price level, so they cannot be
+# compared between stocks or between one year and the next.
+PRICE_LEVEL_FEATURES: frozenset[str] = frozenset(
+    {
+        "sma_5",
+        "sma_10",
+        "sma_20",
+        "sma_50",
+        "sma_200",
+        "ema_12",
+        "ema_26",
+        "macd_line",
+        "macd_signal",
+        "macd_hist",
+        "atr_14",
+        "bb_upper",
+        "bb_middle",
+        "bb_lower",
+        "obv",
+    }
+)
+SCALE_FREE_FEATURES: list[str] = [
+    name for name in DEFAULT_TECHNICAL_FEATURES if name not in PRICE_LEVEL_FEATURES
+]
+
 
 @dataclass(frozen=True)
 class ChronologicalSplit:

@@ -1,4 +1,10 @@
-"""Feature distribution drift detection using Population Stability Index (PSI) and KS-test."""
+"""Feature distribution drift detection using Population Stability Index (PSI) and KS-test.
+
+A stock's indicators always look different from one quarter to the next: over 60 sessions
+about 70% of them pass the textbook PSI limit of 0.25 at any time. So for a stock each
+feature is compared with how much the same feature usually shifts for that stock, and
+only an unusually large shift counts as drift.
+"""
 
 from dataclasses import dataclass, field
 from enum import Enum
@@ -10,16 +16,26 @@ import pandas as pd
 from scipy.stats import ks_2samp
 
 from psx_predictor.config.loader import load_config
+from psx_predictor.models.split import SCALE_FREE_FEATURES
 from psx_predictor.storage.parquet_io import read_parquet
 from psx_predictor.storage.paths import ensure_directories
 
+PSI_WARNING = 0.10
+PSI_ALERT = 0.25
+# Share of features that must be in ALERT before the whole stock is. In the 2021-2026
+# KMI-30 history about 1 stock in 18 passes the first at any time and 1 in 9 the second.
+ALERT_SHARE = 0.25
+WARNING_SHARE = 0.15
+MIN_PAST_WINDOWS = 4
+
 
 class DriftStatus(str, Enum):
-    """Distribution drift classification based on regulatory statistical thresholds."""
+    """How far recent feature values are from the reference period."""
 
-    STABLE = "STABLE"  # PSI < 0.10
-    WARNING = "WARNING"  # 0.10 <= PSI < 0.25
-    ALERT = "ALERT"  # PSI >= 0.25 (triggers retraining recommendation)
+    STABLE = "STABLE"
+    WARNING = "WARNING"
+    ALERT = "ALERT"
+    NOT_CHECKED = "NOT_CHECKED"  # no feature file, or too little history to compare
 
 
 def compute_psi(
@@ -155,6 +171,12 @@ class DriftSummary:
     retraining_recommended: bool
     top_drifting: list[FeatureDriftResult] = field(default_factory=list)
     feature_results: dict[str, FeatureDriftResult] = field(default_factory=dict)
+    note: str = ""
+
+    @classmethod
+    def not_checked(cls, note: str) -> "DriftSummary":
+        """A summary that says the check could not be done, and why."""
+        return cls(0, 0, 0, 0, DriftStatus.NOT_CHECKED, False, note=note)
 
     def to_dict(self) -> dict[str, Any]:
         """Convert drift summary to serializable dictionary."""
@@ -166,6 +188,7 @@ class DriftSummary:
             "overall_status": self.overall_status.value,
             "retraining_recommended": self.retraining_recommended,
             "top_drifting": [r.to_dict() for r in self.top_drifting],
+            "note": self.note,
         }
 
 
@@ -185,6 +208,7 @@ class FeatureDriftDetector:
         current_df: pd.DataFrame,
         feature_columns: Optional[list[str]] = None,
         num_bins: int = 10,
+        usual_psi: Optional[dict[str, tuple[float, float]]] = None,
     ) -> DriftSummary:
         """Evaluate PSI and KS drift across multiple numeric feature columns.
 
@@ -193,6 +217,9 @@ class FeatureDriftDetector:
             current_df: Recent production or test window dataframe.
             feature_columns: Specific columns to check. If None, all numeric columns used.
             num_bins: Quantile bins for PSI.
+            usual_psi: Per feature, the (high, highest) PSI seen in earlier periods. A
+                shift counts as a warning above the first and as an alert above the second,
+                and never below the fixed limits.
 
         Returns:
             DriftSummary with per-feature statistics and overall retraining recommendation.
@@ -217,14 +244,7 @@ class FeatureDriftDetector:
             feature_columns = [c for c in num_cols if c in current_df.columns]
 
         if not feature_columns:
-            return DriftSummary(
-                total_features=0,
-                stable_features=0,
-                warning_features=0,
-                alert_features=0,
-                overall_status=DriftStatus.STABLE,
-                retraining_recommended=False,
-            )
+            return DriftSummary.not_checked("No numeric features to compare.")
 
         results: dict[str, FeatureDriftResult] = {}
         stable_count = 0
@@ -242,17 +262,18 @@ class FeatureDriftDetector:
             psi = compute_psi(ref_vals, cur_vals, num_bins=num_bins)
             ks_stat, ks_p = compute_ks_drift(ref_vals, cur_vals)
 
-            if psi >= 0.25:
+            high, highest = (usual_psi or {}).get(col, (0.0, 0.0))
+            if psi >= PSI_ALERT and psi > highest:
                 status = DriftStatus.ALERT
-                rec = "Significant drift. Retrain model or drop unstable feature."
+                rec = "Larger shift than usual."
                 alert_count += 1
-            elif psi >= 0.10:
+            elif psi >= PSI_WARNING and psi > high:
                 status = DriftStatus.WARNING
-                rec = "Moderate drift. Monitor feature distribution closely."
+                rec = "Shifted more than it normally does."
                 warning_count += 1
             else:
                 status = DriftStatus.STABLE
-                rec = "Distribution stable."
+                rec = "Within its usual range."
                 stable_count += 1
 
             results[col] = FeatureDriftResult(
@@ -265,19 +286,20 @@ class FeatureDriftDetector:
             )
 
         total_tested = stable_count + warning_count + alert_count
-        # Overall status
-        if alert_count > 0 or (total_tested > 0 and (warning_count / total_tested) > 0.4):
+        if total_tested == 0:
+            return DriftSummary.not_checked("Too few values to compare.")
+        # One odd feature is not a changed market, so the overall status looks at the share.
+        alert_share = alert_count / total_tested
+        overall_status = DriftStatus.STABLE
+        if alert_share >= ALERT_SHARE:
             overall_status = DriftStatus.ALERT
-            retrain_rec = True
-        elif warning_count > 0:
+        elif alert_share >= WARNING_SHARE:
             overall_status = DriftStatus.WARNING
-            retrain_rec = False
-        else:
-            overall_status = DriftStatus.STABLE
-            retrain_rec = False
+        retrain_rec = overall_status == DriftStatus.ALERT
 
-        # Rank top drifting features by PSI descending
-        top_drifting = sorted(results.values(), key=lambda r: r.psi, reverse=True)[:10]
+        # Most unusual first, then by size of the shift
+        rank = {DriftStatus.ALERT: 0, DriftStatus.WARNING: 1}
+        top_drifting = sorted(results.values(), key=lambda r: (rank.get(r.status, 2), -r.psi))[:10]
 
         return DriftSummary(
             total_features=total_tested,
@@ -296,56 +318,63 @@ class FeatureDriftDetector:
         recent_sessions: int = 60,
         reference_sessions: int = 250,
     ) -> DriftSummary:
-        """Evaluate recent feature drift against historical baseline for a specific symbol.
+        """Compare a stock's recent features with the period before them.
+
+        Only the scale-free model inputs are used: moving averages and other rupee values
+        shift whenever the price does. The size of each shift is judged against the same
+        comparison made for earlier periods of this stock.
 
         Args:
             symbol: Ticker symbol (e.g. 'OGDC').
-            recent_sessions: Number of trailing sessions to treat as current target.
-            reference_sessions: Number of historical sessions to treat as baseline.
+            recent_sessions: Number of trailing sessions to check.
+            reference_sessions: Number of sessions before them to compare with.
 
         Returns:
-            DriftSummary for the symbol.
+            DriftSummary for the symbol; NOT_CHECKED when there is nothing to compare.
         """
-        combined_file = self.storage_paths.get(
-            "features_combined", self.storage_paths["root"] / "features" / "combined"
-        ) / f"{symbol}.parquet"
-
-        if combined_file.exists():
-            target_file = combined_file
-        else:
-            tech_file = self.storage_paths.get(
-                "features_technical", self.storage_paths["root"] / "features" / "technical"
-            ) / f"{symbol}.parquet"
-            target_file = tech_file
-
-        if not target_file.exists():
-            return DriftSummary(
-                total_features=0,
-                stable_features=0,
-                warning_features=0,
-                alert_features=0,
-                overall_status=DriftStatus.STABLE,
-                retraining_recommended=False,
-            )
+        target_file = self._feature_file(symbol)
+        if target_file is None:
+            return DriftSummary.not_checked(f"No feature file for {symbol}.")
 
         df = read_parquet(target_file)
-        if len(df) < (recent_sessions + 20):
-            return DriftSummary(
-                total_features=0,
-                stable_features=0,
-                warning_features=0,
-                alert_features=0,
-                overall_status=DriftStatus.STABLE,
-                retraining_recommended=False,
-            )
-
-        # Sort chronologically
         if "trade_date" in df.columns:
             df = df.sort_values("trade_date").reset_index(drop=True)
+        columns = [c for c in SCALE_FREE_FEATURES if c in df.columns]
+        span = recent_sessions + reference_sessions
+        ends = range(len(df) - recent_sessions, span - 1, -recent_sessions)
+        if not columns or len(df) < span or len(ends) < MIN_PAST_WINDOWS:
+            return DriftSummary.not_checked(
+                f"{symbol} has {len(df)} sessions of features; "
+                f"{span + MIN_PAST_WINDOWS * recent_sessions} are needed."
+            )
 
-        current_df = df.tail(recent_sessions)
-        start_idx = max(0, len(df) - recent_sessions - reference_sessions)
-        end_idx = len(df) - recent_sessions
-        reference_df = df.iloc[start_idx:end_idx]
+        def windows(end: int) -> tuple[pd.DataFrame, pd.DataFrame]:
+            start = end - recent_sessions
+            return df.iloc[start - reference_sessions : start], df.iloc[start:end]
 
-        return self.evaluate_features(reference_df, current_df)
+        past: dict[str, list[float]] = {c: [] for c in columns}
+        for end in ends:
+            reference, current = windows(end)
+            for c in columns:
+                if reference[c].notna().sum() >= 10 and current[c].notna().sum() >= 5:
+                    past[c].append(compute_psi(reference[c], current[c]))
+        usual = {
+            c: (float(np.quantile(v, 0.9)), max(v))
+            for c, v in past.items()
+            if len(v) >= MIN_PAST_WINDOWS
+        }
+        reference, current = windows(len(df))
+        return self.evaluate_features(
+            reference, current, feature_columns=[c for c in columns if c in usual], usual_psi=usual
+        )
+
+    def _feature_file(self, symbol: str) -> Optional[Path]:
+        """The combined feature file of a stock, or its technical one."""
+        features = self.storage_paths["root"] / "features"
+        candidates = (
+            self.storage_paths.get("features_combined", features / "combined")
+            / f"{symbol}_combined.parquet",
+            self.storage_paths.get("features_technical", features / "technical")
+            / f"{symbol}_tech_features.parquet",
+        )
+        return next((p for p in candidates if p.exists()), None)

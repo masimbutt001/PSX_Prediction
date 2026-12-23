@@ -2656,7 +2656,7 @@ def health_check(
         else f"[yellow]{report.drift.status.value}[/yellow]"
     )
     retrain_str = (
-        "[bold red]YES (Retraining Recommended)[/bold red]"
+        "[bold red]YES[/bold red]"
         if report.drift.retraining_recommended
         else "[green]NO[/green]"
     )
@@ -2666,7 +2666,8 @@ def health_check(
         f"Evaluated: {report.drift.symbols_evaluated} symbols | "
         f"Alerts: {len(report.drift.symbols_alerting)} | "
         f"Warnings: {len(report.drift.symbols_warning)} | "
-        f"Retrain: {retrain_str}",
+        f"Not checked: {len(report.drift.symbols_not_checked)} | "
+        f"Unusual market: {retrain_str}",
     )
     console.print(diag_table)
     console.print()
@@ -2703,10 +2704,10 @@ def health_drift(
         reference_sessions=reference_sessions,
     )
 
-    if summary.total_features == 0:
+    if summary.overall_status == DriftStatus.NOT_CHECKED:
         console.print(
-            f"[dim yellow]No multi-modal or technical features found for {sym}. "
-            f"Run 'psx features build -s {sym}' first.[/dim yellow]"
+            f"[yellow]Not checked: {summary.note} "
+            f"Run 'psx features build -s {sym}' if the file is missing.[/yellow]"
         )
         return
 
@@ -2742,12 +2743,13 @@ def health_drift(
     console.print(table)
     if summary.retraining_recommended:
         console.print(
-            f"\n[bold red]Significant feature drift detected for {sym}. "
-            f"Model retraining is recommended.[/bold red]"
+            f"\n[bold red]{sym} is behaving unlike its past year: {summary.alert_features} of "
+            f"{summary.total_features} indicators shifted more than ever before.[/bold red]"
         )
     else:
         console.print(
-            f"\n[bold green]Feature distributions for {sym} are stable.[/bold green]"
+            f"\n[bold green]{sym} is within its usual range: {summary.alert_features} of "
+            f"{summary.total_features} indicators shifted more than ever before.[/bold green]"
         )
 
 

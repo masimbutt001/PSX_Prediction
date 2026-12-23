@@ -51,8 +51,8 @@ data/
 | `volume` | `BIGINT` | No | Total session shares traded |
 | `dividend_amount`| `DOUBLE` | No | Dividend per share effective on `trade_date` (default `0.0`) |
 | `split_ratio` | `DOUBLE` | No | Split or bonus multiplier effective on `trade_date` (default `1.0`) |
-| `is_upper_lock` | `BOOLEAN` | No | `True` if price reached +7.5% upper limit with dry volume |
-| `is_lower_lock` | `BOOLEAN` | No | `True` if price hit -7.5% lower limit with dry volume |
+| `is_upper_lock` | `BOOLEAN` | No | `True` if the session closed at its upper price limit and at the day's high |
+| `is_lower_lock` | `BOOLEAN` | No | `True` if the session closed at its lower price limit and at the day's low |
 | `source` | `VARCHAR` | No | Data origin (`yahoo`, `dps_psx`, etc.) |
 | `collected_at` | `TIMESTAMP`| No | UTC timestamp when record was acquired |
 

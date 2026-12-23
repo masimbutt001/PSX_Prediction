@@ -30,10 +30,10 @@ class OHLCVRecord(BaseModel):
         default=1.0, gt=0.0, description="Stock split ratio (e.g. 2.0 for 2-for-1)"
     )
     is_upper_lock: bool = Field(
-        default=False, description="Whether session hit the upper circuit breaker (+7.5% / 1 PKR)"
+        default=False, description="Whether the session closed locked at the upper price limit"
     )
     is_lower_lock: bool = Field(
-        default=False, description="Whether session hit the lower circuit breaker (-7.5% / 1 PKR)"
+        default=False, description="Whether the session closed locked at the lower price limit"
     )
 
     @field_validator("symbol", mode="before")
