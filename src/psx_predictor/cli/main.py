@@ -16,6 +16,7 @@ from psx_predictor import __version__
 from psx_predictor.cli.flows import flows_app
 from psx_predictor.cli.kmi30 import kmi30_cmd
 from psx_predictor.cli.quant import quant_app
+from psx_predictor.cli.shared_model import shared_test_cmd, shared_train_cmd
 from psx_predictor.cli.smart_money import smart_money_app
 from psx_predictor.config.loader import load_config
 from psx_predictor.storage.duckdb_client import DuckDBClient
@@ -1118,6 +1119,10 @@ def model_compare(
         raise typer.Exit(code=1) from exc
 
     display_comparison_table(summaries=summaries, symbol=clean_sym, console=console)
+
+
+model_app.command("shared-test")(shared_test_cmd)
+model_app.command("shared-train")(shared_train_cmd)
 
 
 @model_app.command("ablation")
