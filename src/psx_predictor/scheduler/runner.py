@@ -262,6 +262,11 @@ class DailyPipelineRunner:
                 + "; kept previously saved values)"
             )
             logger.warning(msg)
+        from psx_predictor.monitoring.reference_data import reference_data_warnings
+
+        for warning in reference_data_warnings():
+            logger.warning(warning)
+            msg += f" Note: {warning}"
         return msg
 
     def _step_build_features(self, dry_run: bool) -> str:

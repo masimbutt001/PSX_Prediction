@@ -10,6 +10,7 @@ from typer.testing import CliRunner
 
 from psx_predictor.cli.main import app
 from psx_predictor.collectors.base import BaseCollector, CollectorError
+from psx_predictor.collectors.composite import CompositeCollector
 from psx_predictor.processing.updater import IncrementalUpdater
 from psx_predictor.storage.parquet_io import read_parquet
 from psx_predictor.storage.paths import get_storage_paths
@@ -256,6 +257,14 @@ def test_cli_update_command(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
         lambda *args, **kwargs: MagicMock(
             settings=MagicMock(data_dir=tmp_path),
             get_enabled_stocks=lambda: [MagicMock(symbol="OGDC")],
+        ),
+    )
+
+    monkeypatch.setattr(
+        CompositeCollector,
+        "fetch_historical",
+        lambda self, symbol, start_date, end_date=None, **_: _generate_ohlcv_dataset(
+            symbol, [datetime.date(2024, 1, 3)]
         ),
     )
 

@@ -18,6 +18,7 @@ import respx
 
 from psx_predictor.collectors.composite import CompositeCollector
 from psx_predictor.collectors.dps_collector import DPSCollector
+from psx_predictor.flows.futures import FuturesStore
 from psx_predictor.macro.market_collector import MarketMacroCollector
 from psx_predictor.macro.sbp_collector import SBPMacroCollector
 from psx_predictor.macro.storage import MacroStorage
@@ -113,6 +114,10 @@ def offline_network(monkeypatch: pytest.MonkeyPatch) -> Any:
     import yfinance
 
     monkeypatch.setattr(yfinance, "Ticker", _FakeTicker)
+    monkeypatch.setattr(MarketMacroCollector, "fetch_usd_pkr_reference", lambda self: 280.0)
+    # The PSX market summary has no file for these days, and nothing waits between them.
+    monkeypatch.setattr(FuturesStore, "fetch_day", lambda self, day: None)
+    monkeypatch.setattr("psx_predictor.flows.futures.time.sleep", lambda seconds: None)
 
     with respx.mock(assert_all_called=False) as router:
         for url in DEFAULT_RSS_FEEDS.values():
@@ -347,6 +352,7 @@ def test_macro_step_passes_without_kse100(
 
     monkeypatch.setattr(DPSCollector, "fetch_raw", _failing_dps_fetch)
     monkeypatch.setattr(MarketMacroCollector, "_kse100_from_dps_home", lambda self, s, e: [])
+    monkeypatch.setattr(MarketMacroCollector, "fetch_usd_pkr_reference", lambda self: None)
     runner = DailyPipelineRunner(data_dir=tmp_path / "data")
 
     monkeypatch.setattr(yfinance, "Ticker", _NoKse100Ticker)

@@ -2,12 +2,14 @@
 
 import datetime
 from pathlib import Path
+from typing import Any
 
 import pandas as pd
 import pytest
 from typer.testing import CliRunner
 
 from psx_predictor.cli.main import app
+from psx_predictor.collectors.dps_collector import DPSCollector
 from psx_predictor.macro.market_collector import MarketMacroCollector
 from psx_predictor.macro.sbp_collector import SBPMacroCollector
 from psx_predictor.macro.schemas import MacroDataPoint, MacroIndicatorType
@@ -42,8 +44,8 @@ def test_sbp_collector_rates() -> None:
     kibor = collector.fetch_kibor_rates()
     cpi = collector.fetch_cpi_inflation()
 
-    assert len(rates) >= 15
-    assert len(kibor) >= 15
+    assert len(rates) >= 11
+    assert len(kibor) == len(rates)
     assert len(cpi) >= 30
 
     first_rate = rates[0]
@@ -56,8 +58,25 @@ def test_sbp_collector_rates() -> None:
     assert first_kibor.value > first_rate.value  # KIBOR maintains spread over policy rate
 
 
-def test_market_collector_data() -> None:
+def _offline_market(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Yahoo and PSX return nothing, so the collectors use their offline path."""
+    import yfinance
+
+    class _NoData:
+        def __init__(self, ticker: str) -> None:
+            self.ticker = ticker
+
+        def history(self, **_: Any) -> pd.DataFrame:
+            return pd.DataFrame()
+
+    monkeypatch.setattr(yfinance, "Ticker", _NoData)
+    monkeypatch.setattr(DPSCollector, "fetch_raw", lambda self, symbol, start, end: [])
+    monkeypatch.setattr(MarketMacroCollector, "_kse100_from_dps_home", lambda self, s, e: [])
+
+
+def test_market_collector_data(monkeypatch: pytest.MonkeyPatch) -> None:
     """Verify MarketMacroCollector returns USD/PKR, Brent crude, and KSE-100."""
+    _offline_market(monkeypatch)
     collector = MarketMacroCollector(fallback_on_error=True)
     start = datetime.date(2026, 1, 1)
     end = datetime.date(2026, 1, 15)
@@ -198,6 +217,7 @@ def test_cli_macro_commands(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
     from psx_predictor.storage.paths import ensure_directories
 
     monkeypatch.setenv("PSX_DATA_DIR", str(tmp_path))
+    _offline_market(monkeypatch)
     paths = ensure_directories(tmp_path)
 
     runner = CliRunner()

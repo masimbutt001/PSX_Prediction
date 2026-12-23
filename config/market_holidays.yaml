@@ -1,0 +1,72 @@
+# PSX closed days. Weekends never need an entry.
+#
+# 2021-11 to 2026-12-23 were checked against the project's own price files: a weekday on
+# which none of the 30 stocks traded was a closed day. The rest comes from the 2026 holiday
+# list PSX published on 2026-01-20.
+#
+# HOW TO UPDATE
+#   PSX publishes each year's list around 20 January. Add the Eid, Ashura, Eid Milad-un-Nabi
+#   and Juma-tul-Wida dates under that year in `declared`. These dates follow the moon and
+#   can move by a day, so check them again a few days before. The dashboard warns when the
+#   current year has no list. Do not enter guessed dates: a wrong entry makes the daily run
+#   skip a real trading day.
+
+# Closed on the same date every year (MM-DD).
+fixed:
+  - {day: "02-05", name: "Kashmir Solidarity Day"}
+  - {day: "03-23", name: "Pakistan Day"}
+  - {day: "05-01", name: "Labour Day"}
+  - {day: "05-28", name: "Youm-e-Takbeer"}
+  - {day: "08-14", name: "Independence Day"}
+  - {day: "11-09", name: "Allama Iqbal Day"}
+  - {day: "12-25", name: "Quaid-e-Azam Day / Christmas"}
+
+# Moon-based and one-off closures, by year.
+declared:
+  2022:
+    - {date: "2022-04-29", name: "Juma-tul-Wida"}
+    - {date: "2022-05-02", name: "Eid-ul-Fitr"}
+    - {date: "2022-05-03", name: "Eid-ul-Fitr"}
+    - {date: "2022-05-04", name: "Eid-ul-Fitr"}
+    - {date: "2022-05-05", name: "Eid-ul-Fitr"}
+    - {date: "2022-07-08", name: "Eid-ul-Azha"}
+    - {date: "2022-07-11", name: "Eid-ul-Azha"}
+    - {date: "2022-07-12", name: "Eid-ul-Azha"}
+    - {date: "2022-08-08", name: "Ashura"}
+    - {date: "2022-08-09", name: "Ashura"}
+  2023:
+    - {date: "2023-04-14", name: "No trading (from price history)"}
+    - {date: "2023-04-21", name: "Eid-ul-Fitr"}
+    - {date: "2023-04-24", name: "Eid-ul-Fitr"}
+    - {date: "2023-04-25", name: "Eid-ul-Fitr"}
+    - {date: "2023-06-28", name: "Eid-ul-Azha"}
+    - {date: "2023-06-29", name: "Eid-ul-Azha"}
+    - {date: "2023-06-30", name: "Eid-ul-Azha"}
+    - {date: "2023-07-28", name: "Ashura"}
+    - {date: "2023-09-29", name: "Eid Milad-un-Nabi"}
+  2024:
+    - {date: "2024-02-08", name: "General election"}
+    - {date: "2024-04-05", name: "Juma-tul-Wida"}
+    - {date: "2024-04-10", name: "Eid-ul-Fitr"}
+    - {date: "2024-04-11", name: "Eid-ul-Fitr"}
+    - {date: "2024-04-12", name: "Eid-ul-Fitr"}
+    - {date: "2024-06-17", name: "Eid-ul-Azha"}
+    - {date: "2024-06-18", name: "Eid-ul-Azha"}
+    - {date: "2024-06-19", name: "Eid-ul-Azha"}
+    - {date: "2024-07-16", name: "Ashura"}
+    - {date: "2024-07-17", name: "Ashura"}
+    - {date: "2024-09-17", name: "Eid Milad-un-Nabi"}
+  2025:
+    - {date: "2025-03-28", name: "Juma-tul-Wida"}
+    - {date: "2025-03-31", name: "Eid-ul-Fitr"}
+    - {date: "2025-04-01", name: "Eid-ul-Fitr"}
+    - {date: "2025-04-02", name: "Eid-ul-Fitr"}
+    - {date: "2025-06-06", name: "Eid-ul-Azha"}
+    - {date: "2025-06-09", name: "Eid-ul-Azha"}
+  2026:
+    - {date: "2026-03-20", name: "Juma-tul-Wida / Eid-ul-Fitr"}
+    - {date: "2026-05-26", name: "Eid-ul-Azha"}
+    - {date: "2026-05-27", name: "Eid-ul-Azha"}
+    - {date: "2026-06-25", name: "Ashura"}
+    - {date: "2026-06-26", name: "Ashura"}
+    - {date: "2026-08-26", name: "Eid Milad-un-Nabi"}
