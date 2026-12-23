@@ -27,6 +27,10 @@ from psx_predictor.storage.schemas import PriceDatasetValidator
 
 MARKET_TZ = ZoneInfo("Asia/Karachi")
 
+# How long after the close a manual update may already find today's prices. The daily run
+# waits longer (see scheduler.jobs.EOD_RUN_TIME_*), because it should work the first time.
+PRICES_MAY_EXIST_AFTER = datetime.timedelta(minutes=30)
+
 
 def last_completed_session(
     end_date: datetime.date,
@@ -35,17 +39,17 @@ def last_completed_session(
 ) -> datetime.date:
     """Latest PSX trading day on or before `end_date` whose closing prices can exist.
 
-    Today only counts once the daily after-close run time has passed (16:00 PKT Mon-Thu,
-    17:00 PKT Fri). Weekends and PSX holidays never count.
+    Today only counts from half an hour after the close (16:00 PKT Mon-Thu, 17:00 PKT Fri).
+    Weekends and PSX holidays never count.
     """
-    from psx_predictor.scheduler.jobs import eod_run_time
-
     cal = calendar or PSXMarketCalendar()
     local_now = (now or datetime.datetime.now(MARKET_TZ)).astimezone(MARKET_TZ)
     day = end_date
     if day >= local_now.date():
         day = local_now.date()
-        if not cal.is_trading_day(day) or local_now.time() < eod_run_time(day):
+        if not cal.is_trading_day(day) or local_now < (
+            cal.close_time(day) + PRICES_MAY_EXIST_AFTER
+        ):
             day = cal.previous_trading_day(day)
     elif not cal.is_trading_day(day):
         day = cal.previous_trading_day(day)
@@ -338,6 +342,30 @@ class IncrementalUpdater:
                 duration_seconds=duration,
                 error_message=str(e),
             )
+
+    def session_published(
+        self, symbols: list[str], session: datetime.date, max_probes: int = 3
+    ) -> bool:
+        """Whether closing prices for `session` are out, asking for as few stocks as possible.
+
+        Updates one stock that is behind and looks at its newest date. If that stock has no
+        price for the session it may just be suspended, so up to `max_probes` stocks are
+        tried before the answer is no.
+        """
+        probes = 0
+        for sym in symbols:
+            latest = self.get_latest_trade_date(sym)
+            if latest is None:
+                continue  # needs a full bootstrap, which says nothing about today
+            if latest >= session:
+                return True
+            if probes >= max_probes:
+                break
+            probes += 1
+            res = self.update_symbol(symbol=sym, auto_bootstrap=False)
+            if res.new_latest_date and res.new_latest_date[:10] >= session.isoformat():
+                return True
+        return probes == 0
 
     def update_universe(
         self,

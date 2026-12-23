@@ -44,8 +44,8 @@ The platform explicitly incorporates local market microstructures (circuit break
 - **Multi-Modal Feature Fusion:** Dynamic point-in-time fusion of 25+ technical indicators, FinBERT NLP sentiment scores, corporate announcement categories, USD/PKR exchange rates, SBP policy rates, KIBOR, and Brent crude oil.
 - **Stacking Meta-Learner Ensemble:** Out-of-fold probability weight optimization blending specialized base classifiers (Random Forest, LightGBM, XGBoost, and Logistic Regression).
 - **Automated Operational Daemon:** Session-aligned APScheduler cron triggers configured for Pakistan Standard Time (`Asia/Karachi`):
-  - **Monday – Thursday:** Market close at 15:30 PKT $\to$ Automated pipeline runs at 16:00 PKT.
-  - **Friday:** Market close at 16:30 PKT $\to$ Automated pipeline runs at 17:00 PKT.
+  - **Monday – Thursday:** Market close at 15:30 PKT $\to$ Automated pipeline runs at 17:00 PKT.
+  - **Friday:** Market close at 16:30 PKT $\to$ Automated pipeline runs at 18:00 PKT.
 - **Continuous Reliability & Drift Monitoring:** Real-time Population Stability Index (PSI) drift tracking with regulatory thresholds and rolling 30-day / 90-day probability verification Brier scoring.
 
 ---
@@ -81,7 +81,7 @@ flowchart TD
     end
 
     subgraph Orchestration
-        Sched[APScheduler Cron Daemon] -->|Mon-Thu 16:00 / Fri 17:00 PKT| Pipe[DailyPipelineRunner]
+        Sched[APScheduler Cron Daemon] -->|Mon-Thu 17:00 / Fri 18:00 PKT| Pipe[DailyPipelineRunner]
         Pipe --> A1 & A2 & A3 & C4 & D3 & E1
     end
 ```
@@ -445,8 +445,9 @@ powershell -ExecutionPolicy Bypass -File scripts\install_laptop_schedule_windows
 ```
 This registers a "PSX Daily Pipeline" task that checks every hour and at log-on. Each check runs
 `psx schedule run-daily --catch-up`, which does the work once per PSX trading day after market
-close (16:00 PKT Mon-Thu, 17:00 PKT Fri), skips holidays, and retries a failed day up to three
-times. If the laptop was off or asleep at 16:00, the run happens at the next check.
+close (17:00 PKT Mon-Thu, 18:00 PKT Fri, when the closing prices are published), skips holidays,
+and retries a failed day up to three times. If the laptop was off, the missed run happens at the
+next check, as long as the next session has not opened yet.
 Output is written to `data\scheduler.out.log`; each run is also recorded in `data\pipeline.log`.
 To remove the task, run the same script with `-Uninstall`.
 

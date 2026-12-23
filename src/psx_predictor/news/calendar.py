@@ -187,6 +187,16 @@ class PSXMarketCalendar:
             cur += datetime.timedelta(days=1)
         return days
 
+    def open_time(self, dt: datetime.date) -> datetime.datetime:
+        """When the session of the given date opens, in Pakistan time."""
+        start = FRIDAY_S1_OPEN if dt.weekday() == 4 else REGULAR_OPEN
+        return datetime.datetime.combine(dt, start, tzinfo=self.tz)
+
+    def close_time(self, dt: datetime.date) -> datetime.datetime:
+        """When the session of the given date closes, in Pakistan time."""
+        end = FRIDAY_S2_CLOSE if dt.weekday() == 4 else REGULAR_CLOSE
+        return datetime.datetime.combine(dt, end, tzinfo=self.tz)
+
     def get_sessions_for_date(self, dt: datetime.date) -> list[dict[str, Any]]:
         """Retrieve operational trading session windows for a given date.
 

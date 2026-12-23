@@ -4,7 +4,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Optional
 
-import numpy as np
 import pandas as pd
 from loguru import logger
 from rich import box
@@ -14,13 +13,18 @@ from rich.table import Table
 
 from psx_predictor.config.loader import load_config
 from psx_predictor.predictions.registry import PredictionRegistry
+from psx_predictor.predictions.track_record import scoreboard, scored_calls
 from psx_predictor.storage.parquet_io import read_parquet
 from psx_predictor.storage.paths import ensure_directories
 
 
 @dataclass(frozen=True)
 class AuditSummary:
-    """Summary statistics from a prediction reconciliation audit."""
+    """Summary statistics from a prediction reconciliation audit.
+
+    `total_records`, `resolved_records` and `pending_records` count every logged forecast.
+    The scores use fair calls only: one per stock per session, made before the open.
+    """
 
     total_records: int
     resolved_records: int
@@ -28,6 +32,10 @@ class AuditSummary:
     hit_rate: float
     brier_score: Optional[float]
     symbol_filter: Optional[str] = None
+    scored_calls: int = 0
+    rule: Optional[str] = None  # the better of "always BUY" and "always SELL"
+    rule_rate: Optional[float] = None
+    verdict: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -37,6 +45,10 @@ class AuditSummary:
             "hit_rate": round(self.hit_rate, 4),
             "brier_score": round(self.brier_score, 4) if self.brier_score is not None else None,
             "symbol_filter": self.symbol_filter,
+            "scored_calls": self.scored_calls,
+            "rule": self.rule,
+            "rule_rate": round(self.rule_rate, 4) if self.rule_rate is not None else None,
+            "verdict": self.verdict,
         }
 
 
@@ -124,31 +136,21 @@ class PredictionAuditor:
             logger.info(f"Reconciled {updated_rows} newly verified prediction outcomes.")
             self.registry.update_predictions(all_df)
 
-        # Compute audit statistics
-        resolved_mask = all_df["realized_outcome"].notna()
-        resolved_df = all_df[resolved_mask]
-        n_resolved = len(resolved_df)
+        n_resolved = int(all_df["realized_outcome"].notna().sum())
         n_pending = len(all_df) - n_resolved
-
-        if n_resolved > 0:
-            hit_rate = float(resolved_df["is_correct"].mean())
-
-            # Brier score calculation: mean squared error of probability vs outcome
-            # Outcome = 1 if realized_outcome > 0 else 0
-            binary_outcomes = np.where(resolved_df["realized_outcome"] > 0, 1.0, 0.0)
-            probs = resolved_df["up_probability"].to_numpy()
-            brier_score = float(np.mean((probs - binary_outcomes) ** 2))
-        else:
-            hit_rate = 0.0
-            brier_score = None
+        board = scoreboard(scored_calls(all_df))
 
         summary = AuditSummary(
             total_records=len(all_df),
             resolved_records=n_resolved,
             pending_records=n_pending,
-            hit_rate=hit_rate,
-            brier_score=brier_score,
+            hit_rate=board.hit_rate if board.hit_rate is not None else 0.0,
+            brier_score=board.brier,
             symbol_filter=symbol,
+            scored_calls=board.scored,
+            rule=board.rule,
+            rule_rate=board.rule_rate,
+            verdict=board.verdict,
         )
 
         return all_df, summary
@@ -191,11 +193,20 @@ def display_audit_report(
         "Active forecasts awaiting upcoming market close",
     )
 
-    hit_color = "green" if summary.hit_rate >= 0.50 else "yellow"
     summary_table.add_row(
-        "Directional Hit Rate",
-        f"[{hit_color}]{summary.hit_rate:.1%}[/{hit_color}]",
-        "Accuracy of directional signal vs realized outcome (Baseline: 50.0%)",
+        "Scored Calls",
+        str(summary.scored_calls),
+        "One per stock per session, made before the market opened",
+    )
+    beats = summary.rule_rate is not None and summary.hit_rate > summary.rule_rate
+    hit_color = "green" if beats else "yellow"
+    rule_note = (
+        f"{summary.rule} was right {summary.rule_rate:.1%} of the time. {summary.verdict}"
+        if summary.rule_rate is not None
+        else summary.verdict
+    )
+    summary_table.add_row(
+        "BUY / SELL Hit Rate", f"[{hit_color}]{summary.hit_rate:.1%}[/{hit_color}]", rule_note
     )
 
     brier_str = f"{summary.brier_score:.4f}" if summary.brier_score is not None else "N/A"

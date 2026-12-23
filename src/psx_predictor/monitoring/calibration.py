@@ -11,6 +11,7 @@ import pandas as pd
 
 from psx_predictor.config.loader import load_config
 from psx_predictor.predictions.registry import PredictionRegistry
+from psx_predictor.predictions.track_record import scored_calls
 from psx_predictor.storage.paths import ensure_directories
 
 
@@ -195,7 +196,8 @@ class CalibrationTracker:
             CalibrationReport with Brier metrics, ECE, and reliability curve bins.
         """
         if df is None:
-            df = self.registry.get_predictions(symbol=symbol)
+            # One call per stock per session, made before the open (see track_record).
+            df = scored_calls(self.registry.get_predictions(symbol=symbol))
 
         if df.empty:
             return CalibrationReport(

@@ -188,6 +188,42 @@ def test_predictions_list_endpoint(api_test_env: dict[str, object]) -> None:
     assert preds[0]["is_correct"] is True
 
 
+def test_predictions_list_reports_the_real_outcome(api_test_env: dict[str, object]) -> None:
+    """realized_label is 1 for a rise and 0 for a fall, and re-runs are listed once."""
+    client = api_test_env["client"]
+    assert isinstance(client, TestClient)
+    paths = api_test_env["paths"]
+    assert isinstance(paths, dict)
+    registry = PredictionRegistry(storage_paths=paths)
+
+    def record(target: str, made: str, move: float) -> PredictionRecord:
+        return PredictionRecord(
+            symbol="PPL",
+            generated_at=made,
+            target_date=target,
+            model_name="XGBoost",
+            up_probability=0.6,
+            signal="BUY",
+            realized_outcome=move,
+            is_correct=move > 0,
+        )
+
+    registry.log_predictions(
+        [
+            record("2026-12-21", "2026-12-18T13:05:00+00:00", 0.012),
+            record("2026-12-22", "2026-12-21T12:05:00+00:00", -0.02),
+            record("2026-12-22", "2026-12-21T13:05:00+00:00", -0.02),
+        ]
+    )
+    rows = client.get("/predictions?symbol=PPL").json()
+    assert [(r["target_session_date"], r["realized_label"]) for r in rows] == [
+        ("2026-12-22", 0),
+        ("2026-12-21", 1),
+    ]
+    assert rows[1]["realized_return"] == 0.012 and rows[1]["signal"] == "BUY"
+    assert len(client.get("/predictions?symbol=PPL&all_records=true").json()) == 3
+
+
 def test_latest_prediction_endpoint(api_test_env: dict[str, object]) -> None:
     """Test GET /stocks/{symbol}/latest-prediction returns latest logged record."""
     client = api_test_env["client"]
@@ -200,6 +236,7 @@ def test_latest_prediction_endpoint(api_test_env: dict[str, object]) -> None:
     assert data["up_probability"] == 0.68
     assert data["signal"] == "BUY"
     assert len(data["top_drivers"]) >= 1
+    assert "modality_contributions" not in data
 
 
 def test_latest_prediction_not_found(api_test_env: dict[str, object]) -> None:

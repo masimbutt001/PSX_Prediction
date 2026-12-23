@@ -271,7 +271,7 @@ class MarketMacroCollector:
         start_date: Optional[datetime.date] = None,
         end_date: Optional[datetime.date] = None,
     ) -> list[MacroDataPoint]:
-        """Fetch KSE-100 index closes: Yahoo Finance first, then the PSX Data Portal."""
+        """Fetch KSE-100 index closes: Yahoo Finance first, then the PSX home page."""
         start = start_date or datetime.date(2024, 1, 1)
         end = end_date or datetime.date.today()
 
@@ -279,10 +279,6 @@ class MarketMacroCollector:
             points = self._kse100_from_yahoo(yahoo_symbol, start, end)
             if points:
                 return points
-
-        points = self._kse100_from_dps(start, end)
-        if points:
-            return points
 
         points = self._kse100_from_dps_home(start, end)
         if points:
@@ -332,31 +328,6 @@ class MarketMacroCollector:
         if not points:
             logger.info(f"Yahoo Finance returned no KSE-100 data for {yahoo_symbol}.")
         return points
-
-    def _kse100_from_dps(
-        self, start: datetime.date, end: datetime.date
-    ) -> list[MacroDataPoint]:
-        try:
-            from psx_predictor.collectors.dps_collector import DPSCollector
-
-            collector = DPSCollector()
-            df = collector.normalize(
-                collector.fetch_raw(self.KSE100_DPS_SYMBOL, start, end), self.KSE100_DPS_SYMBOL
-            )
-        except Exception as e:
-            logger.warning(f"Could not fetch KSE-100 from PSX Data Portal: {e}")
-            return []
-        if df.empty or "close" not in df.columns:
-            return []
-        dates = pd.to_datetime(df["trade_date"]).dt.date
-        df = df[(dates >= start) & (dates <= end)]
-        return [
-            self._kse100_point(
-                pd.Timestamp(day).strftime("%Y-%m-%d"), float(close), "PSX Data Portal (KSE100)"
-            )
-            for day, close in zip(df["trade_date"], df["close"], strict=True)
-            if pd.notna(close) and float(close) > 0
-        ]
 
     def _kse100_from_dps_home(
         self, start: datetime.date, end: datetime.date

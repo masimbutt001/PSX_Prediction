@@ -11,7 +11,6 @@ from psx_predictor.collectors.base import (
     CollectorError,
     calculate_circuit_locks,
 )
-from psx_predictor.collectors.dps_collector import DPSCollector
 from psx_predictor.collectors.scs_collector import SCSTradeCollector
 from psx_predictor.collectors.yahoo_collector import YahooCollector
 from psx_predictor.storage.schemas import PriceDatasetValidator
@@ -29,12 +28,13 @@ class CompositeCollector(BaseCollector):
         Default priority:
         1. SCSTradeCollector (scstrade.com)
         2. YahooCollector (Yahoo Finance .KA)
-        3. DPSCollector (PSX Data Portal)
+
+        The PSX Data Portal is not in the list: its price pages refuse scripts, so each try
+        only sent it requests it never answered (0 of 344 tries worked in Nov-Dec 2026).
         """
         self.collectors = collectors or [
             SCSTradeCollector(),
             YahooCollector(),
-            DPSCollector(),
         ]
 
     @property
