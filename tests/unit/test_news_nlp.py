@@ -14,18 +14,12 @@ from psx_predictor.news.processor import NewsNLPProcessor
 from psx_predictor.news.relevance import scope_of
 from psx_predictor.news.sentiment import FinancialSentimentAnalyzer
 from psx_predictor.storage.parquet_io import read_parquet, write_parquet_atomic
+from psx_predictor.storage.paths import ensure_directories
 
 
 @pytest.fixture
 def temp_storage(tmp_path: Path) -> dict[str, Path]:
-    paths = {
-        "raw_news": tmp_path / "raw" / "news",
-        "raw_announcements": tmp_path / "raw" / "announcements",
-        "processed_news": tmp_path / "processed" / "news",
-    }
-    for p in paths.values():
-        p.mkdir(parents=True, exist_ok=True)
-    return paths
+    return ensure_directories(tmp_path)
 
 
 class TestEntityMatcher:

@@ -10,6 +10,7 @@ from loguru import logger
 from typer.testing import CliRunner
 
 from psx_predictor.cli.main import app
+from psx_predictor.companies.events import PAYOUT_COLUMNS, SEEN, payouts_file
 from psx_predictor.scheduler import notify
 from psx_predictor.scheduler.jobs import DailyPipelineStep, PipelineRunReport, PipelineTaskResult
 from psx_predictor.scheduler.runner import DailyPipelineRunner
@@ -70,6 +71,14 @@ def test_good_run_lists_the_new_calls_and_the_last_result(paths: dict[str, Path]
     assert "Lowest: S8 38%" in alert.lines[1]
     assert alert.lines[2] == "Wed 23 Dec: 4 of 8 BUY and SELL calls were right."
     assert alert.lines[3] == "Check: The KMI-30 list changed."
+
+
+def test_alert_names_a_dividend_on_the_next_session(paths: dict[str, Path]) -> None:
+    row = ["OGDC", "OGDC", "2026-12-24", 50.0, None, None, "2026-12-23", "2026-12-23"]
+    write_parquet_atomic(pd.DataFrame([row], columns=[*PAYOUT_COLUMNS, *SEEN]), payouts_file(paths))
+    alert = notify.build_alert(_report(), paths)
+    assert alert.lines[1] == "On this day: OGDC: Dividend 50% of the face value."
+    assert alert.lines[2].startswith("Highest chance of a rise")
 
 
 def test_failed_run_says_what_broke_and_what_happens_next(paths: dict[str, Path]) -> None:

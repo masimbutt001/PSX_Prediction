@@ -161,10 +161,15 @@ def _show(folio_holdings: pd.DataFrame) -> None:
             st.switch_page(STOCK_PAGE)
         st.caption("Click a row to open that stock.")
 
-    if folio.notes:
+    coming = state.coming_events()
+    notes = [
+        f"{e.symbol}, {pd.Timestamp(e.date):%a %d %b}: {e.what}."
+        for e in coming[coming["symbol"].isin(table["symbol"])].itertuples(index=False)
+    ] + list(folio.notes)
+    if notes:
         with st.container(border=True):
             section_title("Things to check", "my_checks")
-            st.html("".join(f'<div class="psx-row">{text(n)}</div>' for n in folio.notes))
+            st.html("".join(f'<div class="psx-row">{text(n)}</div>' for n in notes))
 
 
 if holdings.empty:

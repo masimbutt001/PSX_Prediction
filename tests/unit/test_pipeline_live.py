@@ -17,6 +17,7 @@ import pytest
 import respx
 
 from psx_predictor.collectors.composite import CompositeCollector
+from psx_predictor.companies.events import MEETINGS_PAGE, PAGE, PAYOUTS_PAGE
 from psx_predictor.flows.futures import FuturesStore
 from psx_predictor.macro.index_collector import SCSIndexCollector
 from psx_predictor.macro.market_collector import MarketMacroCollector
@@ -93,6 +94,14 @@ class _FailingTicker(_FakeTicker):
         raise ConnectionError("Yahoo Finance unreachable")
 
 
+PAYOUT = {
+    "company_code": "OGDC",
+    "company_name": "Oil & Gas Dev.",
+    "bm_dividend": "50%",
+    "bm_bc_exp": "10 Nov 2026",
+}
+
+
 @pytest.fixture
 def offline_network(monkeypatch: pytest.MonkeyPatch) -> Any:
     """Replace price, macro and news network sources with local fake data."""
@@ -128,6 +137,10 @@ def offline_network(monkeypatch: pytest.MonkeyPatch) -> Any:
         router.get(MarketMacroCollector.DPS_HOME_URL).mock(
             return_value=httpx.Response(503, text="offline")
         )
+        for page in (PAYOUTS_PAGE, MEETINGS_PAGE):
+            router.post(f"{PAGE.format(name=page)}/chartact").mock(
+                return_value=httpx.Response(200, json={"d": [PAYOUT] if "xDates" in page else []})
+            )
         yield router
 
 
@@ -412,6 +425,26 @@ def test_news_step_survives_one_source_failing(tmp_path: Path, offline_network: 
 
     assert result.status == "SUCCESS"
     assert "RSS" in result.message and "skipped PSX announcements" in result.message
+    assert "calendar (payouts: 1, meetings: 0)" in result.message
+    # Three pages in a row without an answer are enough: PSX gets no more requests.
+    pages = [c for c in offline_network.calls if "/company/" in str(c.request.url)]
+    assert len(pages) == DPSAnnouncementsCollector.MAX_FAILURES_IN_A_ROW
+
+
+def test_news_step_survives_a_missing_calendar(tmp_path: Path, offline_network: Any) -> None:
+    """The news is saved when SCS Trade does not answer for the dividend and meeting lists."""
+    offline_network.post(f"{PAGE.format(name=PAYOUTS_PAGE)}/chartact").mock(
+        return_value=httpx.Response(500)
+    )
+    runner = DailyPipelineRunner(data_dir=tmp_path / "data", retry_delay=0.01, max_retries=1)
+
+    only = [DailyPipelineStep.COLLECT_NEWS]
+    report = runner.run_daily_pipeline(symbols=["OGDC"], only_steps=only)
+
+    assert report is not None
+    task = report.tasks[0]
+    assert task.status == "SUCCESS" and "DPS" in task.message
+    assert "skipped dividend and meeting calendar" in task.message
 
 
 class _NoKse100Ticker(_FakeTicker):

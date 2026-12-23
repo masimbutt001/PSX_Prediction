@@ -90,9 +90,7 @@ def schedule_run_daily(
         only_steps = [DailyPipelineStep(s) for s in step]
 
     parsed_symbols = (
-        [s.strip().upper() for s in symbols.split(",") if s.strip()]
-        if symbols
-        else None
+        [s.strip().upper() for s in symbols.split(",") if s.strip()] if symbols else None
     )
     runner = DailyPipelineRunner(console=console)
     if catch_up:
@@ -155,6 +153,19 @@ def schedule_start(
     runner.start_daemon(blocking=not daemon)
 
 
+def _pkt(started_at: object) -> str:
+    """The start of a run in Pakistan time; the log keeps UTC."""
+    from psx_predictor.news.calendar import PKT_TZ
+
+    try:
+        started = datetime.datetime.fromisoformat(str(started_at))
+    except ValueError:
+        return str(started_at or "")[:19]
+    if started.tzinfo is None:
+        started = started.replace(tzinfo=datetime.timezone.utc)
+    return f"{started.astimezone(PKT_TZ):%Y-%m-%d %H:%M}"
+
+
 @schedule_app.command("status")
 def schedule_status() -> None:
     """Display scheduled pipeline triggers, market timings, and recent run history."""
@@ -176,7 +187,7 @@ def schedule_status() -> None:
     timing_table.add_column("EOD Trigger Time", style="bold green")
     timing_table.add_column("Topological Steps Executed", style="white")
 
-    steps_desc = "Prices -> News -> Macro -> Features -> Predict -> Audit"
+    steps_desc = "Prices -> News -> Macro -> Features -> Predict -> Audit -> Paper trading"
     mon_thu, fri = f"{EOD_RUN_TIME_MON_THU:%H:%M} PKT", f"{EOD_RUN_TIME_FRI:%H:%M} PKT"
     timing_table.add_row("Monday - Thursday", "15:30 PKT", mon_thu, steps_desc)
     timing_table.add_row("Friday", "16:30 PKT", fri, steps_desc)
@@ -202,7 +213,7 @@ def schedule_status() -> None:
         title=f"Recent Pipeline Execution History (Total Runs: {len(runs)})",
         box=box.ROUNDED,
     )
-    history_table.add_column("Timestamp", style="cyan")
+    history_table.add_column("Started (PKT)", style="cyan")
     history_table.add_column("Status", justify="center")
     history_table.add_column("Duration", justify="right", style="yellow")
     history_table.add_column("Completed Tasks", style="white")
@@ -217,7 +228,7 @@ def schedule_status() -> None:
         t_count = len([t for t in run.get("tasks", []) if t.get("status") == "SUCCESS"])
         tot_t = len(run.get("tasks", []))
         history_table.add_row(
-            str(run.get("started_at", ""))[:19],
+            _pkt(run.get("started_at")),
             status_str,
             dur,
             f"{t_count}/{tot_t} steps",

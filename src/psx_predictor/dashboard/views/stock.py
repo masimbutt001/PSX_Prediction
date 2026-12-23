@@ -324,10 +324,18 @@ with right:
                 "pretend money."
             )
 
+
+def _detail(item: pd.Series) -> str:
+    """The numbers behind a results notice, under its headline."""
+    said = item.get("detail")
+    return f"<div>{text(said)}</div>" if isinstance(said, str) and said else ""
+
+
 # ---- Tabs ----
-tab_hist, tab_money, tab_risk, tab_news, tab_research = st.tabs(
+tab_hist, tab_results, tab_money, tab_risk, tab_news, tab_research = st.tabs(
     [
         ":material/history: Prediction history",
+        ":material/event_note: Results and dividends",
         ":material/account_balance: Smart money",
         ":material/shield: Risk",
         ":material/newspaper: News",
@@ -359,6 +367,83 @@ with tab_hist:
                 "Actual move": st.column_config.NumberColumn(format="%+.2f%%"),
             },
         )
+with tab_results:
+    inline_help(f"What {symbol} earned and paid out, and what is coming.", "sd_results")
+    results = state.company_results()
+    newest = results[results["symbol"] == symbol] if len(results) else results
+    if len(newest):
+        said = newest.iloc[0]
+        when = pd.Timestamp(said["announced"]) if said["announced"] else None
+        st.html(
+            f'<div class="psx-row" style="align-items:flex-start">{sentiment_tag(said["label"])}'
+            f"<div><div>{text(said['text'])}</div><div class='psx-muted' style='font-size:12px'>"
+            + (f"Announced {when:%a %d %b %Y}" if when is not None else "Newest saved result")
+            + "</div></div></div>"
+        )
+    coming = state.coming_events()
+    for e in coming[coming["symbol"] == symbol].itertuples(index=False):
+        note = f" {e.note}." if e.note else ""
+        st.info(f"**{pd.Timestamp(e.date):%a %d %b %Y}:** {e.what}.{note}", icon=":material/event:")
+    earned = state.company_figures(symbol)
+    paid = state.past_payouts()
+    paid = paid[paid["symbol"] == symbol]
+    r_left, r_right = st.columns([3, 2], gap="large")
+    with r_left:
+        if earned.empty:
+            st.caption("No company figures yet. The next daily run reads them.")
+        else:
+            table = pd.DataFrame(
+                {
+                    "Financial period": [
+                        f"Year {r.fiscal_year}"
+                        if r.kind == "year"
+                        else f"Q{r.quarter} {r.fiscal_year}"
+                        for r in earned.itertuples(index=False)
+                    ],
+                    "EPS": earned["eps"],
+                    "EPS change": earned["eps_change"] * 100,
+                    "Sales": earned["sales"] / 1000,
+                    "Profit": earned["profit"] / 1000,
+                }
+            )
+
+            def _change(v: object) -> str:
+                if not isinstance(v, (int, float)) or pd.isna(v) or v == 0:
+                    return ""
+                return f"color: {p.up if v > 0 else p.down}"
+
+            st.dataframe(
+                table.style.map(_change, subset=["EPS change"]),
+                hide_index=True,
+                width="stretch",
+                column_config={
+                    "EPS": st.column_config.NumberColumn("Earned per share (Rs)", format="%.2f"),
+                    "EPS change": st.column_config.NumberColumn(
+                        "Against a year before", format="%+.0f%%"
+                    ),
+                    "Sales": st.column_config.NumberColumn("Sales (Rs million)", format="%,.0f"),
+                    "Profit": st.column_config.NumberColumn("Profit (Rs million)", format="%,.0f"),
+                },
+            )
+    with r_right:
+        if paid.empty:
+            st.caption("No payout saved for this stock yet.")
+        else:
+            st.dataframe(
+                pd.DataFrame(
+                    {
+                        "Ex-date": pd.to_datetime(paid["ex_date"]),
+                        "Payout": paid["what"],
+                        "Yield": paid["yield"] * 100,
+                    }
+                ),
+                hide_index=True,
+                width="stretch",
+                column_config={
+                    "Ex-date": st.column_config.DateColumn(format="DD MMM YYYY"),
+                    "Yield": st.column_config.NumberColumn("Part of the price", format="%.1f%%"),
+                },
+            )
 with tab_money:
     inline_help(
         "Footprints big buyers and sellers leave in price and volume: heavy-volume days, "
@@ -572,7 +657,7 @@ with tab_news:
             rows.append(
                 f'<div class="psx-row" style="align-items:flex-start">'
                 f"{sentiment_tag(n.get('sentiment_label'))}<div><div>"
-                f"{text(n.get('headline', ''))}</div><div class='psx-muted' "
+                f"{text(n.get('headline', ''))}</div>{_detail(n)}<div class='psx-muted' "
                 f"style='font-size:12px'>{text(n.get('source', ''))} · "
                 f"{text(data.format_pkt(n.get('published_at'), '%d %b %Y'))}"
                 f"{text(score_txt)}</div></div></div>"

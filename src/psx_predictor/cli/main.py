@@ -4,6 +4,7 @@ import typer
 
 from psx_predictor import __version__
 from psx_predictor.cli.backtest import backtest_command
+from psx_predictor.cli.calendar import calendar_app
 from psx_predictor.cli.common import console
 from psx_predictor.cli.config import config_app
 from psx_predictor.cli.data import data_app
@@ -44,6 +45,7 @@ app.add_typer(quant_app, name="quant")
 app.add_typer(smart_money_app, name="smartmoney")
 app.add_typer(flows_app, name="flows")
 app.add_typer(paper_app, name="paper")
+app.add_typer(calendar_app, name="calendar")
 
 
 @app.command()

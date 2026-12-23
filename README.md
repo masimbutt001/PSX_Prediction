@@ -131,7 +131,7 @@ On macOS the equivalent is `bash scripts/install_laptop_schedule_macos.sh` (laun
 | Step | Name | What happens |
 | :--- | :--- | :--- |
 | 1 | `update_prices` | Gets today's closing prices of all followed stocks, and of stocks you own outside the list. |
-| 2 | `collect_news` | Reads the news feeds and PSX notices, then works out the company, relevance and tone by rules. |
+| 2 | `collect_news` | Reads the news feeds, PSX notices, company results (sales, profit, earnings per share) and the dividend and meeting lists, then works out the company, relevance and tone by rules. |
 | 3 | `update_macro` | Updates USD/PKR, Brent, the SBP rate, CPI, KSE-100 and KMI-30. |
 | 4 | `build_features` | Calculates the indicators and the combined table per stock. |
 | 5 | `generate_predictions` | Forecasts the next session of every stock and saves the ten-day ranking. |
@@ -238,6 +238,12 @@ uv run psx paper show                    # results of each account so far
 uv run psx paper update                  # note what each account wants before the next open
 ```
 
+### Results and dividend calendar (`psx calendar`)
+```bash
+uv run psx calendar show                 # coming dividends and meetings, newest results
+uv run psx calendar update               # read the dividend and meeting lists again
+```
+
 ### Studies (`psx quant`, `psx smartmoney`, `psx flows`)
 Reports are saved in `data/reports/`.
 ```bash
@@ -301,9 +307,12 @@ src/psx_predictor/dashboard/
 ├── views/stock.py      -> Stock switcher, candlestick chart (1M-All, SMA 20/50, Bollinger,
 │                          volume, next-session marker), prediction card with drivers,
 │                          prediction history, risk (Monte Carlo cone, VaR, volatility
-│                          gauge, expected move around results), news and research tabs
+│                          gauge, expected move around results), results and
+│                          dividends, news and research tabs
 ├── views/portfolio.py  -> My portfolio: the shares you own, profit, dividends, risk, forecasts
 │                          (saved only in data/portfolio/ on this computer)
+├── views/calendar.py   -> Coming dividends and meetings, newest results against a year before,
+│                          newest payouts
 ├── views/performance.py-> Live track record (hit rate, Brier, calibration chart, per stock)
 │                          and the strategy backtester
 ├── views/paper.py      -> Paper trading: every strategy with pretend money, decided before
@@ -426,6 +435,7 @@ PSX_Prediction/
 │   ├── backtesting/        # Trading rules, simulator, past index members
 │   ├── cli/                # The psx command, one module per command group
 │   ├── collectors/         # Prices and index lists: SCS Trade, Yahoo Finance, PSX
+│   ├── companies/          # Company results, dividends and coming events
 │   ├── config/             # Reads config/
 │   ├── dashboard/          # Streamlit app
 │   ├── features/           # Indicators and the combined table

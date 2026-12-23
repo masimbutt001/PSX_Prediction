@@ -88,6 +88,22 @@ def forecast_lines(predictions: pd.DataFrame) -> tuple[Optional[datetime.date], 
     return datetime.date.fromisoformat(day), lines
 
 
+def event_line(paths: dict[str, Path], day: datetime.date) -> Optional[str]:
+    """Dividends and results of followed or owned stocks on the session being forecast."""
+    from psx_predictor.companies.events import coming_up
+    from psx_predictor.companies.notices import load_notices
+    from psx_predictor.config.loader import load_config
+    from psx_predictor.portfolio.holdings import held_symbols
+
+    stocks = {s.symbol for s in load_config().get_enabled_stocks()} | set(held_symbols(paths))
+    events = coming_up(paths, stocks, day, load_notices(paths), days=0)
+    events = events[events["kind"] != "meeting"]
+    if events.empty:
+        return None
+    named = "; ".join(f"{e.symbol}: {e.what}" for e in events.head(4).itertuples(index=False))
+    return f"On this day: {named}." + (f" And {len(events) - 4} more." if len(events) > 4 else "")
+
+
 def build_alert(
     report: PipelineRunReport, paths: dict[str, Path], warnings: Optional[list[str]] = None
 ) -> Alert:
@@ -99,6 +115,14 @@ def build_alert(
     except Exception as exc:  # the message must go out even with a damaged file
         logger.warning(f"Could not read the forecasts for the alert: {exc}")
         day, lines = None, []
+
+    if day is not None:
+        try:
+            event = event_line(paths, day)
+            if event:
+                lines.insert(1, event)
+        except Exception as exc:
+            logger.warning(f"Could not read the calendar for the alert: {exc}")
 
     checks = [f"Check: {w}" for w in warnings or []]
     if failed:

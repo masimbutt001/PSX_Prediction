@@ -10,8 +10,11 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from psx_predictor.companies.events import payouts_file
+from psx_predictor.companies.figures import parse_figures, save_figures
 from psx_predictor.dashboard.components.help import listen_bar
 from psx_predictor.dashboard.help_text import HELP, speech_text
+from psx_predictor.news.calendar import PKT_TZ
 from psx_predictor.paper.accounts import update_paper
 from psx_predictor.storage.parquet_io import write_parquet_atomic
 from psx_predictor.storage.paths import ensure_directories
@@ -95,6 +98,7 @@ def _prices(n: int = 260) -> pd.DataFrame:
         "performance.py",
         "quant.py",
         "portfolio.py",
+        "calendar.py",
         "paper.py",
     ],
 )
@@ -132,6 +136,20 @@ def test_pages_with_data_render_their_help(
     (tmp_path / "portfolio" / "holdings.csv").write_text(
         "symbol,shares,buy_price,buy_date,saved_on\nOGDC,100,95.5,2026-08-03,2026-11-20\n"
     )
+    company_page = (ROOT / "tests/fixtures/psx/dps_company_OGDC_financials.html").read_text()
+    save_figures(paths, parse_figures(company_page, "OGDC"), datetime.date(2026, 11, 20))
+    today = datetime.datetime.now(PKT_TZ)
+    payout = {
+        "symbol": "OGDC",
+        "company": "OGDC",
+        "ex_date": f"{today + datetime.timedelta(days=5):%Y-%m-%d}",
+        "dividend_pct": 50.0,
+        "bonus_pct": None,
+        "right_pct": None,
+        "last_seen": today.isoformat(),
+    }
+    past = {**payout, "ex_date": "2026-11-10"}
+    write_parquet_atomic(pd.DataFrame([payout, past]), payouts_file(paths))
     after_close = datetime.datetime(2026, 11, 20, 14, 0, tzinfo=datetime.timezone.utc)
     update_paper(paths, ["OGDC"], now=after_close)
     monkeypatch.setenv("PSX_DATA_DIR", str(tmp_path))

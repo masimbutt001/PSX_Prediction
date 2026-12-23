@@ -10,7 +10,11 @@ import pandas as pd
 from loguru import logger
 from pydantic import BaseModel, Field
 
+from psx_predictor.companies.figures import load_figures
+from psx_predictor.companies.notices import load_notices
+from psx_predictor.companies.results import result_notes
 from psx_predictor.config.loader import load_config
+from psx_predictor.news.calendar import PKT_TZ
 from psx_predictor.news.classifier import ROUTINE_NOTICES, EventCategory, EventClassifier
 from psx_predictor.news.entity_matcher import EntityMatcher
 from psx_predictor.news.relevance import COMPANY, scope_of
@@ -48,6 +52,8 @@ class ProcessedNewsSignal(BaseModel):
     confidence: float = Field(ge=0.0, le=1.0)
     positive_tokens: list[str] = Field(default_factory=list)
     negative_tokens: list[str] = Field(default_factory=list)
+    # One sentence with the numbers behind the notice, for results.
+    detail: str = ""
     rules_version: int = RULES_VERSION
     processed_at: str = Field(
         default_factory=lambda: datetime.datetime.now(datetime.timezone.utc).isoformat()
@@ -79,6 +85,7 @@ class NLPProcessingResult:
     symbol_distribution: dict[str, int] = field(default_factory=dict)
     category_distribution: dict[str, int] = field(default_factory=dict)
     sentiment_distribution: dict[str, int] = field(default_factory=dict)
+    results_read: int = 0  # results notices whose tag comes from the earnings per share
     signals: list[ProcessedNewsSignal] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
@@ -139,13 +146,47 @@ class NewsNLPProcessor:
             ):
                 counts[key] = counts.get(key, 0) + 1
 
-        if result.signals and not dry_run:
+        combined = existing
+        if result.signals:
             new_df = pd.DataFrame([s.to_dict() for s in result.signals])
             combined = new_df if existing.empty else pd.concat([existing, new_df])
             combined = combined.drop_duplicates(subset=["raw_id"], keep="last")
-            write_parquet_atomic(combined.reset_index(drop=True), self.signals_file)
+        combined, changed = self._add_results(combined.reset_index(drop=True), result)
+        if (result.signals or changed) and not dry_run:
+            write_parquet_atomic(combined, self.signals_file)
             logger.info(f"Wrote {len(result.signals)} new signals to {self.signals_file}")
         return result
+
+    def _add_results(
+        self, signals: pd.DataFrame, result: NLPProcessingResult
+    ) -> tuple[pd.DataFrame, bool]:
+        """Tag results notices by the earnings per share against a year before.
+
+        Done on every run, because PSX may fill in the numbers after the notice.
+        """
+        if signals.empty:
+            return signals, False
+        today = datetime.datetime.now(PKT_TZ).date()
+        notes = result_notes(
+            load_figures(self.storage_paths), load_notices(self.storage_paths), today
+        )
+        out = signals.copy()
+        if "detail" not in out.columns:
+            out["detail"] = ""
+        out["detail"] = out["detail"].fillna("")
+        changed = False
+        for i, raw_id in out["raw_id"].astype(str).items():
+            note = notes.get(raw_id)
+            if note is None:
+                continue
+            result.results_read += 1
+            if out.at[i, "detail"] != note.text:
+                out.at[i, "sentiment_score"] = note.score
+                out.at[i, "sentiment_label"] = note.label
+                out.at[i, "confidence"] = 0.95
+                out.at[i, "detail"] = note.text
+                changed = True
+        return out, changed
 
     def _existing_signals(self) -> pd.DataFrame:
         return read_parquet(self.signals_file) if self.signals_file.exists() else pd.DataFrame()
