@@ -306,10 +306,11 @@ class NewsSessionAligner:
                 prim = str(row.get("primary_symbol", "")).upper()
                 if prim == clean_sym:
                     return True
-                matched = row.get("matched_symbols", [])
-                if isinstance(matched, (list, tuple)):
-                    return clean_sym in [str(m).upper() for m in matched]
-                return False
+                # Read back from Parquet the list is a numpy array.
+                matched = row.get("matched_symbols")
+                if matched is None or isinstance(matched, (str, float)):
+                    return False
+                return clean_sym in [str(m).upper() for m in matched]
 
             mask = signals_df.apply(is_relevant, axis=1)
             sym_signals = signals_df[mask].copy()

@@ -546,6 +546,8 @@ with tab_news:
         for _, n in items.iterrows():
             score = n.get("sentiment_score")
             score_txt = f" · sentiment {float(score):+.2f}" if score is not None else ""
+            if n.get("only_mentioned"):
+                score_txt = f" · only names {symbol}" + score_txt
             rows.append(
                 f'<div class="psx-row" style="align-items:flex-start">'
                 f"{sentiment_tag(n.get('sentiment_label'))}<div><div>"

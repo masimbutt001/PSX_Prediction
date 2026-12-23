@@ -11,11 +11,15 @@ from loguru import logger
 from pydantic import BaseModel, Field
 
 from psx_predictor.config.loader import load_config
-from psx_predictor.news.classifier import EventClassifier
+from psx_predictor.news.classifier import ROUTINE_NOTICES, EventCategory, EventClassifier
 from psx_predictor.news.entity_matcher import EntityMatcher
+from psx_predictor.news.relevance import COMPANY, scope_of
 from psx_predictor.news.sentiment import FinancialSentimentAnalyzer
 from psx_predictor.storage.parquet_io import read_parquet, write_parquet_atomic
 from psx_predictor.storage.paths import ensure_directories
+
+# Raise this when the reading rules change: every stored item is then read again.
+RULES_VERSION = 2
 
 
 def compute_signal_id(raw_id: str, primary_symbol: str, category: str) -> str:
@@ -32,14 +36,19 @@ class ProcessedNewsSignal(BaseModel):
     source: str
     published_at: str
     headline: str
+    # Companies the item is about, and companies it only names (a market report's list).
     matched_symbols: list[str] = Field(default_factory=list)
+    mentioned_symbols: list[str] = Field(default_factory=list)
     primary_symbol: Optional[str] = None
+    # COMPANY, MARKET (PSX and the Pakistani economy) or OTHER (not relevant here).
+    scope: str = COMPANY
     event_category: str
     sentiment_score: float = Field(ge=-1.0, le=1.0)
     sentiment_label: str  # "POSITIVE", "NEGATIVE", "NEUTRAL"
     confidence: float = Field(ge=0.0, le=1.0)
     positive_tokens: list[str] = Field(default_factory=list)
     negative_tokens: list[str] = Field(default_factory=list)
+    rules_version: int = RULES_VERSION
     processed_at: str = Field(
         default_factory=lambda: datetime.datetime.now(datetime.timezone.utc).isoformat()
     )
@@ -65,6 +74,8 @@ class NLPProcessingResult:
     total_announcements_inspected: int = 0
     new_signals_created: int = 0
     duplicates_skipped: int = 0
+    reread: bool = False  # the rules changed, so all stored items were read again
+    scope_distribution: dict[str, int] = field(default_factory=dict)
     symbol_distribution: dict[str, int] = field(default_factory=dict)
     category_distribution: dict[str, int] = field(default_factory=dict)
     sentiment_distribution: dict[str, int] = field(default_factory=dict)
@@ -76,6 +87,8 @@ class NLPProcessingResult:
             "total_announcements_inspected": self.total_announcements_inspected,
             "new_signals_created": self.new_signals_created,
             "duplicates_skipped": self.duplicates_skipped,
+            "reread": self.reread,
+            "scope_distribution": self.scope_distribution,
             "symbol_distribution": self.symbol_distribution,
             "category_distribution": self.category_distribution,
             "sentiment_distribution": self.sentiment_distribution,
@@ -101,140 +114,126 @@ class NewsNLPProcessor:
         self.signals_file = self.storage_paths["processed_news"] / "news_signals.parquet"
 
     def process_all(self, dry_run: bool = False) -> NLPProcessingResult:
-        """Process all raw news articles and corporate announcements into structured signals."""
+        """Turn raw news and PSX notices into signals.
+
+        Only new items are read, unless the reading rules changed since the stored signals
+        were made (RULES_VERSION); then everything is read again from the raw files.
+        """
         result = NLPProcessingResult()
-        existing_ids: set[str] = set()
+        existing = self._existing_signals()
+        if not existing.empty and not self._is_current(existing):
+            logger.info("News rules changed: reading all stored news and notices again")
+            result.reread = True
+            existing = existing.iloc[0:0]
+        done = set(existing["raw_id"].astype(str)) if "raw_id" in existing.columns else set()
 
-        if self.signals_file.exists():
-            existing_df = read_parquet(self.signals_file)
-            if not existing_df.empty and "signal_id" in existing_df.columns:
-                existing_ids = set(existing_df["signal_id"].dropna().astype(str))
+        for signal in [*self._read_news(result, done), *self._read_notices(result, done)]:
+            result.signals.append(signal)
+            result.new_signals_created += 1
+            sym_key = signal.primary_symbol or "MACRO/GENERAL"
+            for counts, key in (
+                (result.symbol_distribution, sym_key),
+                (result.scope_distribution, signal.scope),
+                (result.category_distribution, signal.event_category),
+                (result.sentiment_distribution, signal.sentiment_label),
+            ):
+                counts[key] = counts.get(key, 0) + 1
 
-        new_signals: list[ProcessedNewsSignal] = []
+        if result.signals and not dry_run:
+            new_df = pd.DataFrame([s.to_dict() for s in result.signals])
+            combined = new_df if existing.empty else pd.concat([existing, new_df])
+            combined = combined.drop_duplicates(subset=["raw_id"], keep="last")
+            write_parquet_atomic(combined.reset_index(drop=True), self.signals_file)
+            logger.info(f"Wrote {len(result.signals)} new signals to {self.signals_file}")
+        return result
 
-        # 1. Process Raw News Articles
-        if self.news_file.exists():
-            news_df = read_parquet(self.news_file)
-            result.total_news_inspected = len(news_df)
+    def _existing_signals(self) -> pd.DataFrame:
+        return read_parquet(self.signals_file) if self.signals_file.exists() else pd.DataFrame()
 
-            for _, row in news_df.iterrows():
-                headline = str(row.get("headline", ""))
-                summary = str(row.get("summary", ""))
-                full_text = f"{headline}. {summary}" if summary else headline
+    @staticmethod
+    def _is_current(signals: pd.DataFrame) -> bool:
+        if "rules_version" not in signals.columns:
+            return False
+        return bool((signals["rules_version"].fillna(0) >= RULES_VERSION).all())
 
-                matched_symbols = self.matcher.match(full_text)
-                primary_sym = matched_symbols[0] if matched_symbols else None
-                event_cat, cat_conf = self.classifier.classify(full_text)
-                sent = self.sentiment.analyze(full_text)
-
-                combined_conf = round((cat_conf + sent.confidence) / 2.0, 2)
-                raw_id = str(row.get("article_id", ""))
-
-                signal = ProcessedNewsSignal(
+    def _read_news(self, result: NLPProcessingResult, done: set[str]) -> list[ProcessedNewsSignal]:
+        """Signals for RSS articles not read before."""
+        out: list[ProcessedNewsSignal] = []
+        if not self.news_file.exists():
+            return out
+        news_df = read_parquet(self.news_file)
+        result.total_news_inspected = len(news_df)
+        for row in news_df.to_dict("records"):
+            raw_id = str(row.get("article_id", ""))
+            if raw_id in done:
+                result.duplicates_skipped += 1
+                continue
+            done.add(raw_id)
+            headline = str(row.get("headline") or "")
+            body = str(row.get("summary") or "")
+            companies = self.matcher.find_subjects(headline, body)
+            category, cat_conf = self.classifier.classify(headline)
+            if category == EventCategory.OTHER.value and companies.about:
+                category, cat_conf = self.classifier.classify(f"{headline}. {body[:300]}")
+            sent = self.sentiment.analyze(headline)
+            out.append(
+                ProcessedNewsSignal(
                     raw_id=raw_id,
-                    source=str(row.get("source", "RSS")),
-                    published_at=str(row.get("published_at", "")),
+                    source=str(row.get("source") or "RSS"),
+                    published_at=str(row.get("published_at") or ""),
                     headline=headline,
-                    matched_symbols=matched_symbols,
-                    primary_symbol=primary_sym,
-                    event_category=event_cat,
+                    matched_symbols=companies.about,
+                    mentioned_symbols=companies.mentioned,
+                    primary_symbol=companies.about[0] if companies.about else None,
+                    scope=scope_of(headline, body, companies.about),
+                    event_category=category,
                     sentiment_score=sent.score,
                     sentiment_label=sent.label,
-                    confidence=combined_conf,
+                    confidence=round((cat_conf + sent.confidence) / 2.0, 2),
                     positive_tokens=sent.positive_tokens,
                     negative_tokens=sent.negative_tokens,
                 )
+            )
+        return out
 
-                if signal.signal_id in existing_ids:
-                    result.duplicates_skipped += 1
-                else:
-                    existing_ids.add(signal.signal_id)
-                    new_signals.append(signal)
-                    result.new_signals_created += 1
-
-                    # Update statistics
-                    sym_key = primary_sym or "MACRO/GENERAL"
-                    result.symbol_distribution[sym_key] = (
-                        result.symbol_distribution.get(sym_key, 0) + 1
-                    )
-                    result.category_distribution[event_cat] = (
-                        result.category_distribution.get(event_cat, 0) + 1
-                    )
-                    result.sentiment_distribution[sent.label] = (
-                        result.sentiment_distribution.get(sent.label, 0) + 1
-                    )
-
-        # 2. Process Raw Corporate Announcements
-        if self.announcements_file.exists():
-            ann_df = read_parquet(self.announcements_file)
-            result.total_announcements_inspected = len(ann_df)
-
-            for _, row in ann_df.iterrows():
-                title = str(row.get("title", ""))
-                sym = str(row.get("symbol", "")).upper()
-                date_str = str(row.get("announcement_date", ""))
-                time_str = str(row.get("announcement_time", ""))
-                pub_at = f"{date_str} {time_str}".strip()
-
-                matched_symbols = [sym] if sym else []
-                # Also check title for additional partner/acquired symbols
-                extra_syms = self.matcher.match(title)
-                for s in extra_syms:
-                    if s not in matched_symbols:
-                        matched_symbols.append(s)
-
-                event_cat, cat_conf = self.classifier.classify(title)
-                sent = self.sentiment.analyze(title)
-
-                combined_conf = round((cat_conf + sent.confidence) / 2.0, 2)
-                raw_id = str(row.get("announcement_id", ""))
-
-                signal = ProcessedNewsSignal(
+    def _read_notices(
+        self, result: NLPProcessingResult, done: set[str]
+    ) -> list[ProcessedNewsSignal]:
+        """Signals for PSX company notices not read before."""
+        out: list[ProcessedNewsSignal] = []
+        if not self.announcements_file.exists():
+            return out
+        ann_df = read_parquet(self.announcements_file)
+        result.total_announcements_inspected = len(ann_df)
+        for row in ann_df.to_dict("records"):
+            raw_id = str(row.get("announcement_id", ""))
+            if raw_id in done:
+                result.duplicates_skipped += 1
+                continue
+            done.add(raw_id)
+            title = str(row.get("title") or "")
+            sym = str(row.get("symbol") or "").upper()
+            category, cat_conf = self.classifier.classify_notice(title)
+            # Meetings, payments and filed reports say nothing good or bad by themselves.
+            sent = self.sentiment.analyze("" if category in ROUTINE_NOTICES else title)
+            others = [s for s in self.matcher.match(title) if s != sym]
+            out.append(
+                ProcessedNewsSignal(
                     raw_id=raw_id,
                     source="PSX DPS",
-                    published_at=pub_at,
+                    published_at=(
+                        f"{row.get('announcement_date') or ''} {row.get('announcement_time') or ''}"
+                    ).strip(),
                     headline=title,
-                    matched_symbols=matched_symbols,
+                    matched_symbols=[sym, *others] if sym else others,
                     primary_symbol=sym or None,
-                    event_category=event_cat,
+                    scope=COMPANY,
+                    event_category=category,
                     sentiment_score=sent.score,
                     sentiment_label=sent.label,
-                    confidence=combined_conf,
+                    confidence=round((cat_conf + sent.confidence) / 2.0, 2),
                     positive_tokens=sent.positive_tokens,
                     negative_tokens=sent.negative_tokens,
                 )
-
-                if signal.signal_id in existing_ids:
-                    result.duplicates_skipped += 1
-                else:
-                    existing_ids.add(signal.signal_id)
-                    new_signals.append(signal)
-                    result.new_signals_created += 1
-
-                    sym_key = sym or "GENERAL"
-                    result.symbol_distribution[sym_key] = (
-                        result.symbol_distribution.get(sym_key, 0) + 1
-                    )
-                    result.category_distribution[event_cat] = (
-                        result.category_distribution.get(event_cat, 0) + 1
-                    )
-                    result.sentiment_distribution[sent.label] = (
-                        result.sentiment_distribution.get(sent.label, 0) + 1
-                    )
-
-        result.signals = new_signals
-
-        # Persist structured signals atomically
-        if new_signals and not dry_run:
-            new_df = pd.DataFrame([s.to_dict() for s in new_signals])
-            if self.signals_file.exists():
-                existing_df = read_parquet(self.signals_file)
-                combined = pd.concat([existing_df, new_df], ignore_index=True)
-                combined = combined.drop_duplicates(subset=["signal_id"], keep="last")
-            else:
-                combined = new_df
-
-            write_parquet_atomic(combined, self.signals_file)
-            logger.info(f"Atomically wrote {len(new_signals)} new signals to {self.signals_file}")
-
-        return result
+            )
+        return out

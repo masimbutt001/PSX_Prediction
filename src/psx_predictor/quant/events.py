@@ -14,18 +14,19 @@ from typing import Any, Iterable, Optional
 import numpy as np
 import pandas as pd
 
+# Only used for news stored before notices were sorted into results, meetings and reports.
 RESULT_KEYWORDS: tuple[str, ...] = (
     "financial result",
     "financial statement",
-    "quarterly report",
-    "annual report",
     "half year",
     "half-year",
     "earnings",
     "profit after tax",
     " eps ",
-    "board meeting",
 )
+# Notices that mention results but are not the results: the call for the board meeting
+# comes about a week before, the printed report days or weeks after.
+NOT_RESULTS = frozenset({"BOARD_MEETING", "REPORT_FILED", "ADMIN"})
 RESULT_CATEGORIES = frozenset({"EARNINGS"})
 # Mean absolute value of a standard normal: E|Z| = sqrt(2/pi).
 _ABS_NORMAL = float(np.sqrt(2.0 / np.pi))
@@ -38,7 +39,7 @@ def results_dates(
     min_gap_days: int = 20,
 ) -> list[dt.date]:
     """Dates (Karachi time) of results notices for `symbol`, at most one per
-    `min_gap_days` (a board-meeting notice and the results themselves count once)."""
+    `min_gap_days` (news stories about the same results count once)."""
     if news is None or news.empty or "published_at" not in news.columns:
         return []
     kw = tuple(k.lower() for k in keywords)
@@ -49,7 +50,10 @@ def results_dates(
         if row.get("primary_symbol") != symbol and symbol not in sym_list:
             continue
         text = f" {row.get('headline', '')} {row.get('category', '')} ".lower()
-        is_event = str(row.get("event_category", "")).upper() in RESULT_CATEGORIES
+        category = str(row.get("event_category", "")).upper()
+        if category in NOT_RESULTS:
+            continue
+        is_event = category in RESULT_CATEGORIES
         if not is_event and not any(k in text for k in kw):
             continue
         ts = pd.to_datetime(row.get("published_at"), errors="coerce", utc=True)
