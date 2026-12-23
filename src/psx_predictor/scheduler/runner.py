@@ -17,6 +17,8 @@ from rich.table import Table
 from psx_predictor.config.loader import load_config
 from psx_predictor.news.calendar import PSXMarketCalendar
 from psx_predictor.scheduler.jobs import (
+    EOD_RUN_TIME_FRI,
+    EOD_RUN_TIME_MON_THU,
     MAX_RUNS_PER_DAY,
     DailyPipelineStep,
     PipelineRunReport,
@@ -26,6 +28,10 @@ from psx_predictor.scheduler.jobs import (
     retrain_due,
 )
 from psx_predictor.storage.paths import ensure_directories
+
+
+class PricesNotPublishedError(RuntimeError):
+    """The newest session's closing prices are not out yet; the run should be tried later."""
 
 
 class DailyPipelineRunner:
@@ -117,6 +123,7 @@ class DailyPipelineRunner:
                 duration_seconds=duration,
                 message=f"Step execution failed: {err_msg}",
                 error=err_msg,
+                stop_run=isinstance(exc, PricesNotPublishedError),
             )
 
     def _refresh_corporate_actions(self, symbols: list[str], max_age_days: float = 7.0) -> str:
@@ -155,12 +162,16 @@ class DailyPipelineRunner:
         if dry_run:
             return f"[DRY-RUN] Simulated price update for {len(symbols)} enabled stocks"
 
-        from psx_predictor.processing.updater import IncrementalUpdater
+        from psx_predictor.processing.updater import IncrementalUpdater, last_completed_session
 
-        actions_note = self._refresh_corporate_actions(symbols)
-
-        # Default collector is CompositeCollector (SCSTrade -> Yahoo -> PSX DPS failover)
+        # Default collector is CompositeCollector (SCSTrade, then Yahoo)
         updater = IncrementalUpdater(storage_paths=self.paths)
+        session = last_completed_session(self._local_today(), now=updater._now())
+        if not updater.session_published(symbols, session):
+            raise PricesNotPublishedError(
+                f"Closing prices for {session.isoformat()} are not published yet."
+            )
+        actions_note = self._refresh_corporate_actions(symbols)
         res = self._execute_with_retry(
             lambda: updater.update_universe(symbols=symbols),
             step_name="update_prices",
@@ -187,7 +198,7 @@ class DailyPipelineRunner:
     def _step_collect_news(self, dry_run: bool) -> str:
         """Step 2: Collect latest financial news & corporate announcements and score sentiment."""
         if dry_run:
-            return "[DRY-RUN] Simulated news collection and FinBERT sentiment scoring"
+            return "[DRY-RUN] Simulated news collection and sentiment scoring"
 
         from psx_predictor.news.dps_announcements import DPSAnnouncementsCollector
         from psx_predictor.news.processor import NewsNLPProcessor
@@ -337,7 +348,13 @@ class DailyPipelineRunner:
         brier_str = f"{summary.brier_score:.4f}" if summary.brier_score is not None else "N/A"
         return (
             f"Audited {summary.total_records} predictions ({summary.resolved_records} resolved): "
-            f"Hit Rate {summary.hit_rate * 100:.1f}%, Brier {brier_str}"
+            f"Hit Rate {summary.hit_rate * 100:.1f}% on {summary.scored_calls} fair calls"
+            + (
+                f" ({summary.rule}: {summary.rule_rate * 100:.1f}%)"
+                if summary.rule_rate is not None
+                else ""
+            )
+            + f", Brier {brier_str}"
         )
 
     @property
@@ -470,7 +487,9 @@ class DailyPipelineRunner:
             result = self.run_step(step, dry_run=dry_run)
             tasks.append(result)
 
-            if result.status == "FAILED" and not continue_on_error:
+            # Without the day's prices the later steps would only repeat yesterday's work
+            # and log the same forecasts again, so the run stops and is tried again later.
+            if result.status == "FAILED" and (result.stop_run or not continue_on_error):
                 aborted = True
 
         end_time = datetime.datetime.now(datetime.timezone.utc)
@@ -500,12 +519,10 @@ class DailyPipelineRunner:
         tz = ZoneInfo(self.config.settings.timezone)
         return datetime.datetime.now(tz).date()
 
-    def _runs_logged_on(
-        self, day: datetime.date, not_before: Optional[datetime.time] = None
-    ) -> list[dict[str, Any]]:
-        """Live (non dry-run) runs recorded in pipeline.log that started on `day` (market tz).
+    def _runs_logged_since(self, start: datetime.datetime) -> list[dict[str, Any]]:
+        """Full live runs in pipeline.log that started at or after `start`, oldest first.
 
-        With `not_before`, only runs that started at or after that local time count.
+        Each entry gets a `_started` key with the start time in the market timezone.
         """
         if not self.log_file.exists():
             return []
@@ -517,21 +534,20 @@ class DailyPipelineRunner:
                 started = datetime.datetime.fromisoformat(entry["started_at"]).astimezone(tz)
             except (ValueError, KeyError, TypeError):
                 continue
-            if (
-                started.date() == day
-                and (not_before is None or started.time() >= not_before)
-                and not entry.get("dry_run", False)
-                and not entry.get("partial", False)
-            ):
+            if started >= start and not entry.get("dry_run") and not entry.get("partial"):
+                entry["_started"] = started
                 runs.append(entry)
         return runs
 
     def catch_up_decision(self, now: Optional[datetime.datetime] = None) -> tuple[bool, str]:
         """Decide whether a catch-up check should start the daily pipeline now.
 
-        Runs when: today is a PSX trading day, the market has closed (16:00 PKT Mon-Thu,
-        17:00 PKT Fri), and today has no successful run yet (a failed day is retried up to
-        MAX_RUNS_PER_DAY times). Safe to call as often as every few minutes.
+        The run belongs to the newest session whose prices should be out (17:00 PKT Mon-Thu,
+        18:00 PKT Fri). It is due from then until the next session opens, so a day missed
+        because the laptop was off is made up in the evening, at night, on the weekend or
+        early in the morning, and the forecast still exists before the market opens. A
+        failed run is retried up to MAX_RUNS_PER_DAY times a day. Safe to call as often as
+        every few minutes.
 
         Returns:
             (should_run, reason)
@@ -539,29 +555,60 @@ class DailyPipelineRunner:
         tz = ZoneInfo(self.config.settings.timezone)
         local_now = (now or datetime.datetime.now(tz)).astimezone(tz)
         today = local_now.date()
+        calendar = PSXMarketCalendar()
 
-        if not PSXMarketCalendar().is_trading_day(today):
-            return False, f"PSX is closed on {today.isoformat()}."
-        start_at = eod_run_time(today)
-        if local_now.time() < start_at:
-            return False, f"Too early: today's run starts after {start_at.strftime('%H:%M')}."
-        # Only runs started after today's close count: a manual run in the morning cannot
-        # have today's prices, so it must not stop the after-close run.
-        runs = self._runs_logged_on(today, not_before=start_at)
+        def due_from(day: datetime.date) -> datetime.datetime:
+            return datetime.datetime.combine(day, eod_run_time(day), tzinfo=tz)
+
+        session = today
+        if not calendar.is_trading_day(today) or local_now < due_from(today):
+            session = calendar.previous_trading_day(today)
+        next_session = calendar.next_trading_day(session)
+
+        runs = self._runs_logged_since(due_from(session))
         if any(r.get("success") for r in runs):
-            return False, f"Already completed successfully on {today.isoformat()}."
-        if len(runs) >= MAX_RUNS_PER_DAY:
-            return False, f"Gave up after {len(runs)} failed attempts on {today.isoformat()}."
-        return True, f"Running daily pipeline for {today.isoformat()} (attempt {len(runs) + 1})."
+            return False, f"Already completed successfully for {session.isoformat()}."
+        if local_now >= calendar.open_time(next_session):
+            return False, (
+                f"Too early: today's run starts after {eod_run_time(today).strftime('%H:%M')}, "
+                f"and it is too late to make up {session.isoformat()} before the open."
+            )
+        failed_today = [r for r in runs if r["_started"].date() == today]
+        if len(failed_today) >= MAX_RUNS_PER_DAY:
+            return False, (
+                f"Gave up for today after {len(failed_today)} failed attempts "
+                f"for {session.isoformat()}."
+            )
+        return True, (
+            f"Running daily pipeline for {session.isoformat()} (attempt {len(runs) + 1})."
+        )
 
     def run_catch_up(self, now: Optional[datetime.datetime] = None) -> Optional[PipelineRunReport]:
-        """Run the pipeline only if today's run is due and has not completed yet."""
+        """Run the pipeline only if a run is due and the session's prices are out.
+
+        The price check asks for one stock, so an hourly check before the prices are out
+        costs a single request. It is not logged as a failed run.
+        """
         should_run, reason = self.catch_up_decision(now)
         logger.info(reason)
         self.console.print(f"[cyan]{reason}[/cyan]")
         if not should_run:
             return None
+        if not self._prices_published(now):
+            msg = "The closing prices are not published yet; the next check tries again."
+            logger.info(msg)
+            self.console.print(f"[yellow]{msg}[/yellow]")
+            return None
         return self.run_daily_pipeline(continue_on_error=True)
+
+    def _prices_published(self, now: Optional[datetime.datetime] = None) -> bool:
+        """Whether the newest session's closing prices are out."""
+        from psx_predictor.processing.updater import IncrementalUpdater, last_completed_session
+
+        symbols = self._target_symbols or [s.symbol for s in self.config.get_enabled_stocks()]
+        updater = IncrementalUpdater(storage_paths=self.paths)
+        at = (now or updater._now()).astimezone(ZoneInfo(self.config.settings.timezone))
+        return updater.session_published(symbols, last_completed_session(at.date(), now=at))
 
     def _scheduled_run(self) -> Optional[PipelineRunReport]:
         """Entry point for cron triggers: skip holidays, keep going past failed steps."""
@@ -623,22 +670,22 @@ class DailyPipelineRunner:
             self._scheduled_run,
             trigger=triggers[0],
             id="psx_eod_mon_thu",
-            name="PSX EOD Pipeline (Mon-Thu 16:00 PKT)",
+            name=f"PSX EOD Pipeline (Mon-Thu {EOD_RUN_TIME_MON_THU:%H:%M} PKT)",
             replace_existing=True,
         )
         scheduler.add_job(
             self._scheduled_run,
             trigger=triggers[1],
             id="psx_eod_fri",
-            name="PSX EOD Pipeline (Fri 17:00 PKT)",
+            name=f"PSX EOD Pipeline (Fri {EOD_RUN_TIME_FRI:%H:%M} PKT)",
             replace_existing=True,
         )
 
         self.console.print(
             f"Started PSX Predictor Scheduler Daemon | Timezone: [cyan]{tz}[/cyan]\n"
             f"Scheduled Triggers:\n"
-            f"  - Mon–Thu: [yellow]16:00 PKT[/yellow]\n"
-            f"  - Fri:     [yellow]17:00 PKT[/yellow]\n"
+            f"  - Mon–Thu: [yellow]{EOD_RUN_TIME_MON_THU:%H:%M} PKT[/yellow]\n"
+            f"  - Fri:     [yellow]{EOD_RUN_TIME_FRI:%H:%M} PKT[/yellow]\n"
             f"Press Ctrl+C to terminate."
         )
 

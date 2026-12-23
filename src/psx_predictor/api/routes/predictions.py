@@ -14,9 +14,19 @@ from psx_predictor.api.schemas import (
 from psx_predictor.config.loader import load_config
 from psx_predictor.predictions.predictor import LivePredictor
 from psx_predictor.predictions.registry import PredictionRegistry
+from psx_predictor.predictions.track_record import fair_calls
 from psx_predictor.storage.paths import get_storage_paths
 
 router = APIRouter(tags=["predictions"])
+
+
+def _parse_drivers(raw: object) -> list[FeatureDriver]:
+    """The model's most used inputs from the stored JSON text; empty when unreadable."""
+    try:
+        parsed = json.loads(raw) if isinstance(raw, str) else {}
+        return [FeatureDriver(name=str(k), importance=float(v)) for k, v in parsed.items()]
+    except (ValueError, TypeError, AttributeError):
+        return []
 
 
 @router.get("/predictions", response_model=list[PredictionRecordItem])
@@ -25,6 +35,9 @@ def list_predictions(
     symbol: Optional[str] = Query(default=None, description="Filter by ticker symbol"),
     unresolved_only: bool = Query(default=False, description="Filter only pending predictions"),
     limit: int = Query(default=50, ge=1, le=500, description="Maximum records to return"),
+    all_records: bool = Query(
+        default=False, description="Also return re-runs of the same stock and session"
+    ),
 ) -> list[PredictionRecordItem]:
     """Retrieve historical prediction records from the permanent audit registry."""
     cfg = load_config()
@@ -36,8 +49,11 @@ def list_predictions(
     if df.empty:
         return []
 
-    if "target_date" in df.columns:
-        df = df.sort_values("target_date", ascending=False).reset_index(drop=True)
+    # One row per stock per session, the last one made before the open, so re-runs of the
+    # daily pipeline do not show up as extra predictions.
+    if not all_records:
+        df = fair_calls(df)
+    df = df.sort_values("target_date", ascending=False, kind="stable").reset_index(drop=True)
 
     slice_df = df.head(limit)
     items: list[PredictionRecordItem] = []
@@ -47,9 +63,11 @@ def list_predictions(
         pred_label = 1 if p_val >= 0.5 else 0
 
         realized: Optional[int] = None
+        realized_return: Optional[float] = None
         rel_out = row.get("realized_outcome")
         if rel_out is not None and not (isinstance(rel_out, float) and math.isnan(rel_out)):
-            realized = int(float(rel_out))
+            realized_return = float(rel_out)
+            realized = 1 if realized_return > 0 else 0
 
         is_corr: Optional[bool] = None
         corr_val = row.get("is_correct")
@@ -65,7 +83,9 @@ def list_predictions(
                 model_name=str(row.get("model_name", "xgboost")),
                 predicted_label=pred_label,
                 probability=p_val,
+                signal=str(row.get("signal", "")).upper() or None,
                 realized_label=realized,
+                realized_return=realized_return,
                 is_correct=is_corr,
             )
         )
@@ -91,23 +111,14 @@ def get_latest_prediction(
     df = registry.get_predictions(symbol=clean_sym)
 
     if not df.empty:
-        df = df.sort_values("target_date", ascending=False).reset_index(drop=True)
-        row = df.iloc[0]
+        order = ["target_date"] + (["generated_at"] if "generated_at" in df.columns else [])
+        row = df.sort_values(order).iloc[-1]
 
         up_prob = float(row["up_probability"])
         signal = str(row.get("signal", "HOLD"))
         conf = float(row.get("confidence", abs(up_prob - 0.5) * 2.0))
 
-        # Parse drivers
-        drivers_list: list[FeatureDriver] = []
-        raw_drivers = row.get("drivers_json", "{}")
-        if isinstance(raw_drivers, str):
-            try:
-                parsed_d = json.loads(raw_drivers)
-                for k, v in parsed_d.items():
-                    drivers_list.append(FeatureDriver(name=str(k), importance=float(v)))
-            except Exception:
-                pass
+        drivers_list = _parse_drivers(row.get("drivers_json"))
 
         return LatestPredictionResponse(
             symbol=clean_sym,
@@ -119,7 +130,6 @@ def get_latest_prediction(
             up_probability=up_prob,
             signal=signal,
             confidence=conf,
-            modality_contributions={"price": 0.55, "news": 0.25, "macro": 0.20},
             top_drivers=drivers_list,
         )
 
@@ -144,8 +154,7 @@ def get_latest_prediction(
             up_probability=rec.up_probability,
             signal=rec.signal,
             confidence=rec.confidence,
-            modality_contributions={"price": 0.55, "news": 0.25, "macro": 0.20},
-            top_drivers=[],
+            top_drivers=_parse_drivers(rec.drivers_json),
         )
     except FileNotFoundError as fnf:
         raise HTTPException(

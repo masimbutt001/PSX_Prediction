@@ -38,14 +38,14 @@ def test_pipeline_step_definitions_and_ordering() -> None:
 
 
 def test_cron_triggers_creation() -> None:
-    """Verify cron schedule triggers for Mon-Thu 16:00 and Fri 17:00 Karachi time."""
+    """Verify cron schedule triggers for Mon-Thu 17:00 and Fri 18:00 Karachi time."""
     triggers = create_cron_triggers(timezone="Asia/Karachi")
     assert len(triggers) == 2
 
     # Check that both day_of_week and hour match PSX post-market timings
     trigger_strs = [str(t) for t in triggers]
-    assert any("mon-thu" in t and "16" in t for t in trigger_strs)
-    assert any("fri" in t and "17" in t for t in trigger_strs)
+    assert any("mon-thu" in t and "17" in t for t in trigger_strs)
+    assert any("fri" in t and "18" in t for t in trigger_strs)
 
 
 def test_pipeline_task_result_and_report_serialization() -> None:
@@ -154,7 +154,7 @@ def test_cli_schedule_status() -> None:
     assert result.exit_code == 0
     assert "PSX Predictor Automated Pipeline Status" in result.output
     assert "Monday - Thursday" in result.output
-    assert "16:00 PKT" in result.output
+    assert "17:00 PKT" in result.output
     assert "Friday" in result.output
     assert "17:00 PKT" in result.output
 

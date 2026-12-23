@@ -17,7 +17,6 @@ import pytest
 import respx
 
 from psx_predictor.collectors.composite import CompositeCollector
-from psx_predictor.collectors.dps_collector import DPSCollector
 from psx_predictor.flows.futures import FuturesStore
 from psx_predictor.macro.market_collector import MarketMacroCollector
 from psx_predictor.macro.sbp_collector import SBPMacroCollector
@@ -26,9 +25,10 @@ from psx_predictor.news.calendar import PSXMarketCalendar
 from psx_predictor.news.dps_announcements import DPSAnnouncementsCollector
 from psx_predictor.news.rss_collector import DEFAULT_RSS_FEEDS
 from psx_predictor.predictions.predictor import LivePredictor
+from psx_predictor.processing.updater import IncrementalUpdater
 from psx_predictor.scheduler.jobs import DailyPipelineStep
 from psx_predictor.scheduler.runner import DailyPipelineRunner
-from psx_predictor.storage.parquet_io import read_parquet
+from psx_predictor.storage.parquet_io import read_parquet, write_parquet_atomic
 from psx_predictor.storage.paths import ensure_directories
 
 RUN_DATE = datetime.date(2026, 11, 20)  # A Friday and a PSX trading day
@@ -85,10 +85,6 @@ class _FakeTicker:
         idx = pd.bdate_range(start=start, end=end, inclusive="left")
         base = {"PKR=X": 280.0, "BZ=F": 75.0}.get(self.ticker, 120000.0)
         return pd.DataFrame({"Close": np.linspace(base, base * 1.01, len(idx))}, index=idx)
-
-
-def _failing_dps_fetch(self: Any, symbol: str, start: Any, end: Any) -> Any:
-    raise ConnectionError("PSX Data Portal unreachable")
 
 
 class _FailingTicker(_FakeTicker):
@@ -179,7 +175,6 @@ def test_macro_update_never_invents_market_data(
     import yfinance
 
     monkeypatch.setattr(yfinance, "Ticker", _FailingTicker)
-    monkeypatch.setattr(DPSCollector, "fetch_raw", _failing_dps_fetch)
     monkeypatch.setattr(MarketMacroCollector, "_kse100_from_dps_home", lambda self, s, e: [])
     storage = MacroStorage(storage_paths=ensure_directories(tmp_path / "data"))
 
@@ -234,53 +229,153 @@ def _log_run(log_file: Path, started_at: str, success: bool, dry_run: bool = Fal
         f.write(json.dumps(entry) + "\n")
 
 
-def test_catch_up_decision(tmp_path: Path) -> None:
-    """Catch-up runs once per trading day after close, retrying failures a few times."""
+def _catch_up_runner(tmp_path: Path) -> tuple[DailyPipelineRunner, Path]:
+    log_file = tmp_path / "pipeline.log"
+    return DailyPipelineRunner(data_dir=tmp_path / "data", log_path=log_file), log_file
+
+
+def _pkt(y: int, m: int, d: int, hh: int, mm: int = 0) -> datetime.datetime:
     from zoneinfo import ZoneInfo
 
-    pkt = ZoneInfo("Asia/Karachi")
-    log_file = tmp_path / "pipeline.log"
-    runner = DailyPipelineRunner(data_dir=tmp_path / "data", log_path=log_file)
+    return datetime.datetime(y, m, d, hh, mm, tzinfo=ZoneInfo("Asia/Karachi"))
 
-    def at(y: int, m: int, d: int, hh: int, mm: int = 0) -> datetime.datetime:
-        return datetime.datetime(y, m, d, hh, mm, tzinfo=pkt)
 
-    # Weekend and holiday: never
-    assert runner.catch_up_decision(at(2026, 11, 21, 18))[0] is False
-    assert runner.catch_up_decision(at(2026, 8, 14, 18))[0] is False
-    # Before close: Monday 15:59, Friday 16:30 (Friday runs from 17:00)
-    assert runner.catch_up_decision(at(2026, 11, 23, 15, 59))[0] is False
-    assert runner.catch_up_decision(at(2026, 11, 20, 16, 30))[0] is False
-    # After close with nothing logged: run. Laptop woke at 21:00: still runs.
-    assert runner.catch_up_decision(at(2026, 11, 23, 16, 0))[0] is True
-    assert runner.catch_up_decision(at(2026, 11, 23, 21, 0))[0] is True
+def test_catch_up_decision(tmp_path: Path) -> None:
+    """Catch-up runs once per session after the prices are out, retrying failures."""
+    runner, log_file = _catch_up_runner(tmp_path)
+
+    # Friday 20 Nov ran at 18:05: nothing to do on the weekend
+    _log_run(log_file, "2026-11-20T13:05:00+00:00", success=True)
+    assert runner.catch_up_decision(_pkt(2026, 11, 21, 18))[0] is False
+    # Monday: not before 17:00
+    assert runner.catch_up_decision(_pkt(2026, 11, 23, 16, 59))[0] is False
+    # After that with nothing logged: run. Laptop woke at 21:00: still runs.
+    assert runner.catch_up_decision(_pkt(2026, 11, 23, 17, 0))[0] is True
+    assert runner.catch_up_decision(_pkt(2026, 11, 23, 21, 0))[0] is True
 
     # A successful manual run before the close (08:45 PKT) can't have today's prices,
     # so it must not block the after-close run
     _log_run(log_file, "2026-11-23T03:45:00+00:00", success=True)
-    assert runner.catch_up_decision(at(2026, 11, 23, 16, 30))[0] is True
+    assert runner.catch_up_decision(_pkt(2026, 11, 23, 17, 30))[0] is True
 
     # Dry runs don't count; a failed run is retried; a successful run stops further runs
-    _log_run(log_file, "2026-11-23T11:05:00+00:00", success=True, dry_run=True)
-    _log_run(log_file, "2026-11-23T11:05:00+00:00", success=False)
-    assert runner.catch_up_decision(at(2026, 11, 23, 17))[0] is True
-    _log_run(log_file, "2026-11-23T12:05:00+00:00", success=True)
-    should_run, reason = runner.catch_up_decision(at(2026, 11, 23, 18))
+    _log_run(log_file, "2026-11-23T12:05:00+00:00", success=True, dry_run=True)
+    _log_run(log_file, "2026-11-23T12:05:00+00:00", success=False)
+    assert runner.catch_up_decision(_pkt(2026, 11, 23, 18))[0] is True
+    _log_run(log_file, "2026-11-23T13:05:00+00:00", success=True)
+    should_run, reason = runner.catch_up_decision(_pkt(2026, 11, 23, 19))
     assert should_run is False and "Already completed" in reason
     # Next trading day starts fresh
-    assert runner.catch_up_decision(at(2026, 11, 24, 16, 30))[0] is True
+    assert runner.catch_up_decision(_pkt(2026, 11, 24, 17, 30))[0] is True
 
-    # Three failed attempts: give up for the day
-    for hour in (11, 12, 13):
+    # Friday runs from 18:00
+    _log_run(log_file, "2026-11-26T12:05:00+00:00", success=True)
+    assert runner.catch_up_decision(_pkt(2026, 11, 27, 17, 30))[0] is False
+    assert runner.catch_up_decision(_pkt(2026, 11, 27, 18, 0))[0] is True
+
+
+def test_catch_up_gives_up_for_the_day_after_three_failures(tmp_path: Path) -> None:
+    runner, log_file = _catch_up_runner(tmp_path)
+    for hour in (12, 13, 14):
         _log_run(log_file, f"2026-11-25T{hour}:05:00+00:00", success=False)
-    should_run, reason = runner.catch_up_decision(at(2026, 11, 25, 20))
+    should_run, reason = runner.catch_up_decision(_pkt(2026, 11, 25, 21))
     assert should_run is False and "Gave up" in reason
+    # Early next morning there is still time before the open, so it tries again
+    assert runner.catch_up_decision(_pkt(2026, 11, 26, 7))[0] is True
+
+
+def test_missed_day_is_made_up_before_the_open(tmp_path: Path) -> None:
+    """22 Dec 2026: the laptop was off all afternoon and came back just after midnight."""
+    runner, log_file = _catch_up_runner(tmp_path)
+    _log_run(log_file, "2026-12-21T12:05:00+00:00", success=True)
+
+    should_run, reason = runner.catch_up_decision(_pkt(2026, 12, 23, 0, 12))
+    assert should_run is True and "2026-12-22" in reason
+    assert runner.catch_up_decision(_pkt(2026, 12, 23, 9, 0))[0] is True
+    # Once the market is open the forecast would come too late: wait for the evening run
+    assert runner.catch_up_decision(_pkt(2026, 12, 23, 9, 15))[0] is False
+    # The night run counts for the 22nd, and the 23rd still gets its own run
+    _log_run(log_file, "2026-12-22T19:15:00+00:00", success=True)
+    assert runner.catch_up_decision(_pkt(2026, 12, 23, 1, 0))[0] is False
+    assert runner.catch_up_decision(_pkt(2026, 12, 23, 17, 0))[0] is True
+
+
+def test_missed_friday_is_made_up_on_the_weekend(tmp_path: Path) -> None:
+    runner, _ = _catch_up_runner(tmp_path)
+    should_run, reason = runner.catch_up_decision(_pkt(2026, 11, 22, 11))
+    assert should_run is True and "2026-11-20" in reason
+
+
+class _OldPricesOnly:
+    """A price source that has not published the newest session yet."""
+
+    source_name = "fake"
+
+    def __init__(self, newest: Optional[datetime.date] = None) -> None:
+        self.newest = newest
+        self.asked: list[str] = []
+
+    def fetch_historical(
+        self, symbol: str, start_date: datetime.date, end_date: datetime.date, **_: Any
+    ) -> pd.DataFrame:
+        self.asked.append(symbol)
+        if self.newest is None or self.newest < start_date:
+            return pd.DataFrame()
+        return _fake_prices(symbol, start_date, self.newest)
+
+
+def _updater_with_history(tmp_path: Path, source: Any, symbols: list[str]) -> IncrementalUpdater:
+    paths = ensure_directories(tmp_path / "data")
+    for sym in symbols:
+        history = _fake_prices(sym, datetime.date(2026, 10, 1), datetime.date(2026, 11, 18))
+        write_parquet_atomic(history, paths["processed_prices"] / f"{sym}.parquet")
+    return IncrementalUpdater(storage_paths=paths, collector=source)
+
+
+def test_unpublished_prices_cost_three_requests_not_thirty(tmp_path: Path) -> None:
+    symbols = ["OGDC", "PPL", "MARI", "HUBC", "FFC"]
+    source = _OldPricesOnly()
+    updater = _updater_with_history(tmp_path, source, symbols)
+    assert updater.session_published(symbols, datetime.date(2026, 11, 19)) is False
+    assert source.asked == ["OGDC", "PPL", "MARI"]
+
+
+def test_one_answer_is_enough_when_prices_are_out(tmp_path: Path) -> None:
+    source = _OldPricesOnly(newest=datetime.date(2026, 11, 19))
+    updater = _updater_with_history(tmp_path, source, ["OGDC", "PPL"])
+    assert updater.session_published(["OGDC", "PPL"], datetime.date(2026, 11, 19)) is True
+    assert source.asked == ["OGDC"]
+    # OGDC now has the session, so asking again costs nothing
+    assert updater.session_published(["OGDC", "PPL"], datetime.date(2026, 11, 19)) is True
+    assert source.asked == ["OGDC"]
+
+
+def test_run_stops_when_prices_are_not_out(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Without new prices nothing after the price step runs, so no forecast is repeated."""
+    monkeypatch.setattr(IncrementalUpdater, "session_published", lambda *a, **k: False)
+    runner = DailyPipelineRunner(data_dir=tmp_path / "data", retry_delay=0.01)
+    report = runner.run_daily_pipeline(symbols=["OGDC"], continue_on_error=True)
+    assert report is not None and not report.success
+    assert [t.status for t in report.tasks][:2] == ["FAILED", "SKIPPED"]
+    assert all(t.status == "SKIPPED" for t in report.tasks[1:])
+    assert "not published yet" in str(report.tasks[0].error)
+
+
+def test_catch_up_waits_quietly_for_prices(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(IncrementalUpdater, "session_published", lambda *a, **k: False)
+    runner, log_file = _catch_up_runner(tmp_path)
+    assert runner.run_catch_up(now=_pkt(2026, 11, 23, 17, 0)) is None
+    assert not log_file.exists()
 
 
 def test_catch_up_runs_pipeline_once(tmp_path: Path, offline_network: Any) -> None:
     from zoneinfo import ZoneInfo
 
-    now = datetime.datetime(2026, 11, 23, 16, 30, tzinfo=ZoneInfo("Asia/Karachi"))
+    now = datetime.datetime(2026, 11, 23, 17, 30, tzinfo=ZoneInfo("Asia/Karachi"))
     runner = DailyPipelineRunner(data_dir=tmp_path / "data", retry_delay=0.01)
     runner._target_symbols = ["OGDC"]
 
@@ -291,37 +386,10 @@ def test_catch_up_runs_pipeline_once(tmp_path: Path, offline_network: Any) -> No
     assert len(log_lines) == 1
     assert '"dry_run": false' in log_lines[0]
 
-    # Not due on a Saturday: nothing runs and nothing is logged
-    assert runner.run_catch_up(now=now + datetime.timedelta(days=5)) is None
+    # Already done for that session: nothing runs and nothing is logged
+    assert runner.run_catch_up(now=now + datetime.timedelta(hours=1)) is None
     assert len(runner.log_file.read_text(encoding="utf-8").splitlines()) == 1
 
-
-
-def test_kse100_falls_back_to_psx_data_portal(monkeypatch: pytest.MonkeyPatch) -> None:
-    """If Yahoo has no KSE-100 data, the index comes from the PSX Data Portal."""
-    import yfinance
-
-    monkeypatch.setattr(yfinance, "Ticker", _FailingTicker)
-    requested: list[str] = []
-    # 2026-11-19 and 2026-11-20 at 00:00 PKT, as DPS stamps sessions
-    rows = [[1795028400, 160000.0, 161000.0, 159500.0, 160500.0, 1000],
-            [1795114800, 160500.0, 162000.0, 160000.0, 161800.0, 1200]]
-
-    def fake_fetch(self: Any, symbol: str, start: Any, end: Any) -> Any:
-        requested.append(symbol)
-        return {"type": "timeseries_json", "payload": rows}
-
-    monkeypatch.setattr(DPSCollector, "fetch_raw", fake_fetch)
-    points = MarketMacroCollector().fetch_kse100(
-        datetime.date(2026, 11, 1), datetime.date(2026, 11, 20)
-    )
-
-    assert requested == ["KSE100"]
-    assert [(p.observation_date, p.value) for p in points] == [
-        ("2026-11-19", 160500.0),
-        ("2026-11-20", 161800.0),
-    ]
-    assert points[0].source == "PSX Data Portal (KSE100)"
 
 
 def test_news_step_survives_one_source_failing(tmp_path: Path, offline_network: Any) -> None:
@@ -350,7 +418,6 @@ def test_macro_step_passes_without_kse100(
     """A missing KSE-100 day is a warning, while missing USD/PKR or Brent still fails the step."""
     import yfinance
 
-    monkeypatch.setattr(DPSCollector, "fetch_raw", _failing_dps_fetch)
     monkeypatch.setattr(MarketMacroCollector, "_kse100_from_dps_home", lambda self, s, e: [])
     monkeypatch.setattr(MarketMacroCollector, "fetch_usd_pkr_reference", lambda self: None)
     runner = DailyPipelineRunner(data_dir=tmp_path / "data")
@@ -366,11 +433,10 @@ def test_macro_step_passes_without_kse100(
 
 
 def test_kse100_read_from_psx_home_page(monkeypatch: pytest.MonkeyPatch) -> None:
-    """With Yahoo and the PSX JSON feed both empty, the home page gives the last close."""
+    """With Yahoo empty, the home page gives the last close."""
     import yfinance
 
     monkeypatch.setattr(yfinance, "Ticker", _NoKse100Ticker)
-    monkeypatch.setattr(DPSCollector, "fetch_raw", _failing_dps_fetch)
     with respx.mock() as router:
         router.get(MarketMacroCollector.DPS_HOME_URL).mock(
             return_value=httpx.Response(200, text=HOME_HTML)

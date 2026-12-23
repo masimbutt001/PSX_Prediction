@@ -13,6 +13,7 @@ import numpy as np
 import pandas as pd
 
 from psx_predictor.config.schema import AppConfig
+from psx_predictor.predictions.track_record import fair_calls, scoreboard, scored_calls
 from psx_predictor.storage.parquet_io import read_parquet
 
 SPARK_SESSIONS = 30
@@ -59,16 +60,13 @@ def load_predictions(paths: dict[str, Path]) -> pd.DataFrame:
 
 
 def dedupe_predictions(preds: pd.DataFrame) -> pd.DataFrame:
-    """Keep one prediction per (symbol, target_date): the most recently generated one.
+    """One prediction per (symbol, target_date): the last one made before the market opened.
 
     Re-running the daily pipeline logs a second record for the same session; the
-    dashboard should count it once.
+    dashboard should count it once. `on_time` is False when every record for the session was
+    made after it opened; those are shown but never scored.
     """
-    if preds.empty or not {"symbol", "target_date"}.issubset(preds.columns):
-        return preds
-    sort_cols = ["target_date"] + (["generated_at"] if "generated_at" in preds.columns else [])
-    out = preds.sort_values(sort_cols)
-    return out.drop_duplicates(subset=["symbol", "target_date"], keep="last").reset_index(drop=True)
+    return fair_calls(preds)
 
 
 def latest_prediction_per_symbol(preds: pd.DataFrame) -> dict[str, dict[str, Any]]:
@@ -146,36 +144,33 @@ def universe_snapshot(
 
 
 def resolved_predictions(preds: pd.DataFrame) -> pd.DataFrame:
-    """Deduplicated predictions whose outcome is known, with an `actual_up` 0/1 column."""
-    preds = dedupe_predictions(preds)
-    if preds.empty or "realized_outcome" not in preds.columns:
-        return pd.DataFrame()
-    res = preds[preds["realized_outcome"].notna()].copy()
-    if res.empty:
-        return res
-    res["actual_up"] = (res["realized_outcome"].astype(float) > 0).astype(int)
-    res["is_correct"] = res["is_correct"].astype(bool)
-    return res
+    """Predictions made before the open with a known outcome, plus an `actual_up` 0/1 column."""
+    return scored_calls(preds)
 
 
 def track_record(preds: pd.DataFrame, last_n: Optional[int] = None) -> pd.DataFrame:
-    """Hit rate, Brier score and counts per symbol over each symbol's last `last_n` sessions."""
+    """Scores per symbol over each symbol's last `last_n` scored sessions.
+
+    `calls` counts BUY and SELL calls; `hit_rate` and `rule_rate` (always the same call,
+    whichever side did better) are over those calls. `brier` uses every prediction.
+    """
     res = resolved_predictions(preds)
-    cols = ["symbol", "predictions", "hit_rate", "brier", "last_target"]
+    cols = ["symbol", "predictions", "calls", "hit_rate", "rule_rate", "brier", "last_target"]
     if res.empty:
         return pd.DataFrame(columns=cols)
     out = []
     for sym, g in res.sort_values("target_date").groupby("symbol"):
         if last_n:
             g = g.tail(last_n)
-        p = g["up_probability"].astype(float).to_numpy()
-        y = g["actual_up"].to_numpy(dtype=float)
+        board = scoreboard(g)
         out.append(
             {
                 "symbol": sym,
-                "predictions": len(g),
-                "hit_rate": float(g["is_correct"].mean()),
-                "brier": float(np.mean((p - y) ** 2)),
+                "predictions": board.scored,
+                "calls": board.directional,
+                "hit_rate": board.hit_rate if board.hit_rate is not None else np.nan,
+                "rule_rate": board.rule_rate if board.rule_rate is not None else np.nan,
+                "brier": board.brier,
                 "last_target": str(g["target_date"].iloc[-1]),
             }
         )
@@ -183,20 +178,16 @@ def track_record(preds: pd.DataFrame, last_n: Optional[int] = None) -> pd.DataFr
 
 
 def overall_scores(preds: pd.DataFrame, days: Optional[int] = None) -> dict[str, Any]:
-    """Hit rate and Brier score across all stocks, optionally for the last `days` days."""
+    """Scores across all stocks next to the simple rule, optionally for the last `days` days.
+
+    `hit_rate` and `rule_rate` cover the same BUY and SELL calls, so they can be compared.
+    """
     res = resolved_predictions(preds)
     if not res.empty and days:
         cutoff = (datetime.date.today() - datetime.timedelta(days=days)).isoformat()
         res = res[res["target_date"].astype(str) >= cutoff]
-    if res.empty:
-        return {"n": 0, "hit_rate": None, "brier": None}
-    p = res["up_probability"].astype(float).to_numpy()
-    y = res["actual_up"].to_numpy(dtype=float)
-    return {
-        "n": len(res),
-        "hit_rate": float(res["is_correct"].mean()),
-        "brier": float(np.mean((p - y) ** 2)),
-    }
+    board = scoreboard(res)
+    return {"n": board.scored, **board.to_dict()}
 
 
 def prediction_history(preds: pd.DataFrame, symbol: str, limit: int = 30) -> pd.DataFrame:
@@ -215,7 +206,9 @@ def prediction_history(preds: pd.DataFrame, symbol: str, limit: int = 30) -> pd.
                 "Signal": str(r.get("signal", "")),
                 "Chance of UP": float(r["up_probability"]),
                 "Actual move": float(outcome) * 100.0 if known else float("nan"),
-                "Result": ("Correct" if bool(r.get("is_correct")) else "Missed")
+                "Result": "Late"
+                if not r["on_time"]
+                else ("Correct" if bool(r.get("is_correct")) else "Missed")
                 if known
                 else "Pending",
             }
@@ -227,10 +220,11 @@ def call_sessions(preds: pd.DataFrame) -> pd.DataFrame:
     """One row per target session, newest first: how many calls it has and how many are scored.
 
     Columns: `target_date`, `calls`, `scored`, `correct`, `called_on` (newest generation
-    time of that session's calls).
+    time of that session's calls) and `late` (calls made after that session had opened, which
+    are never scored).
     """
     preds = dedupe_predictions(preds)
-    cols = ["target_date", "calls", "scored", "correct", "called_on"]
+    cols = ["target_date", "calls", "scored", "correct", "called_on", "late"]
     if preds.empty or "target_date" not in preds.columns:
         return pd.DataFrame(columns=cols)
     df = preds.copy()
@@ -238,12 +232,13 @@ def call_sessions(preds: pd.DataFrame) -> pd.DataFrame:
     outcome = (
         df["realized_outcome"] if "realized_outcome" in df.columns else pd.Series(np.nan, df.index)
     )
-    df["_scored"] = outcome.notna()
+    df["_scored"] = outcome.notna() & df["on_time"]
     df["_correct"] = df["_scored"] & (
         df["is_correct"].fillna(False).astype(bool) if "is_correct" in df.columns else False
     )
     gen = df["generated_at"] if "generated_at" in df.columns else pd.Series("", df.index)
     df["_gen"] = gen.astype(str)
+    df["_late"] = ~df["on_time"]
     out = (
         df.groupby("target_date")
         .agg(
@@ -251,12 +246,14 @@ def call_sessions(preds: pd.DataFrame) -> pd.DataFrame:
             scored=("_scored", "sum"),
             correct=("_correct", "sum"),
             called_on=("_gen", "max"),
+            late=("_late", "sum"),
         )
         .reset_index()
         .sort_values("target_date", ascending=False)
         .reset_index(drop=True)
     )
-    out[["calls", "scored", "correct"]] = out[["calls", "scored", "correct"]].astype(int)
+    counts = ["calls", "scored", "correct", "late"]
+    out[counts] = out[counts].astype(int)
     return out[cols]
 
 
@@ -294,7 +291,8 @@ def session_calls(
     The result follows the audit's rules: BUY is right when the close is higher than the
     previous close, SELL when it is flat or lower, HOLD when the move is within 0.75%.
     `prices(symbol)` returns that stock's price history and fills the two close columns.
-    Rows come right first, then wrong, then pending, each sorted by stock.
+    A call made after the session had opened is "Late" and does not count.
+    Rows come right first, then wrong, then pending, then late, each sorted by stock.
     """
     cols = [
         "Stock",
@@ -323,6 +321,8 @@ def session_calls(
             result = "Right" if bool(r.get("is_correct")) else "Wrong"
         else:
             went, result = "Not closed yet", "Pending"
+        if not r["on_time"]:
+            result = "Late"
         rows.append(
             {
                 "Stock": sym,
@@ -338,7 +338,7 @@ def session_calls(
     out = pd.DataFrame(rows, columns=cols)
     if out.empty:
         return out
-    order = {"Right": 0, "Wrong": 1, "Pending": 2}
+    order = {"Right": 0, "Wrong": 1, "Pending": 2, "Late": 3}
     out["_o"] = out["Result"].map(order)
     return out.sort_values(["_o", "Stock"]).drop(columns="_o").reset_index(drop=True)
 

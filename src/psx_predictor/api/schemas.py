@@ -67,9 +67,6 @@ class LatestPredictionResponse(BaseModel):
     up_probability: float = Field(..., description="Calibrated probability of UP return")
     signal: str = Field(..., description="Trading signal recommendation: 'BUY', 'SELL', 'HOLD'")
     confidence: float = Field(..., description="Confidence metric derived from probability margin")
-    modality_contributions: Optional[dict[str, float]] = Field(
-        default=None, description="Learned modality weights (Price, News, Macro)"
-    )
     top_drivers: list[FeatureDriver] = Field(default_factory=list)
 
 
@@ -83,7 +80,13 @@ class PredictionRecordItem(BaseModel):
     model_name: str = Field(..., description="Model identifier")
     predicted_label: int = Field(..., description="Forecasted class label")
     probability: float = Field(..., description="Forecasted positive class probability")
-    realized_label: Optional[int] = Field(default=None, description="Actual session outcome")
+    signal: Optional[str] = Field(default=None, description="'BUY', 'SELL' or 'HOLD'")
+    realized_label: Optional[int] = Field(
+        default=None, description="1 if the session closed higher, 0 if flat or lower"
+    )
+    realized_return: Optional[float] = Field(
+        default=None, description="Close-to-close return of the session"
+    )
     is_correct: Optional[bool] = Field(default=None, description="Whether forecast matched outcome")
 
 

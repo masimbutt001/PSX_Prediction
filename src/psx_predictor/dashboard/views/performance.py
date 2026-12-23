@@ -1,6 +1,5 @@
 """Performance: live track record and calibration of logged predictions, plus backtests."""
 
-import numpy as np
 import pandas as pd
 import streamlit as st
 
@@ -36,6 +35,7 @@ from psx_predictor.dashboard.components.help import (
 from psx_predictor.dashboard.components.ui import disclaimer, kpi_row, page_header
 from psx_predictor.dashboard.theme import palette
 from psx_predictor.monitoring.calibration import compute_expected_calibration_error
+from psx_predictor.predictions.track_record import scoreboard
 
 p = palette()
 page_header(
@@ -64,7 +64,9 @@ with tab_live:
             labels = {}
             for _, srow in sessions.iterrows():
                 day = pd.Timestamp(srow["target_date"]).strftime("%a %d %b %Y")
-                if srow["scored"] == 0:
+                if srow["late"] == srow["calls"]:
+                    tag = "made too late, not counted"
+                elif srow["scored"] == 0:
                     tag = "not closed yet"
                 else:
                     tag = f"{srow['correct']} of {srow['scored']} right"
@@ -83,8 +85,9 @@ with tab_live:
             called = data.format_pkt(srow["called_on"], "%a %d %b, %H:%M PKT")
             calls = data.session_calls(preds, picked, prices=state.prices)
             n_right = int((calls["Result"] == "Right").sum())
-            n_scored = int((calls["Result"] != "Pending").sum())
-            n_pending = len(calls) - n_scored
+            n_scored = int(calls["Result"].isin(["Right", "Wrong"]).sum())
+            n_pending = int((calls["Result"] == "Pending").sum())
+            n_late = int((calls["Result"] == "Late").sum())
             parts = [f"Calls made {called} for the {labels[picked].split(' · ')[0]} session."]
             if n_scored:
                 parts.append(f"**{n_right} of {n_scored} right ({n_right / n_scored:.0%}).**")
@@ -93,8 +96,16 @@ with tab_live:
                     f"{n_pending} still pending: they are scored after that day's close comes "
                     "in and the daily run's audit step finishes."
                 )
+            if n_late:
+                parts.append(
+                    f"{n_late} made after that market day had opened, so they do not count."
+                )
             st.markdown(" ".join(parts))
-            newer = sessions[(sessions["target_date"] > picked) & (sessions["scored"] == 0)]
+            newer = sessions[
+                (sessions["target_date"] > picked)
+                & (sessions["scored"] == 0)
+                & (sessions["late"] < sessions["calls"])
+            ]
             if not newer.empty and picked == default:
                 nxt = pd.Timestamp(newer["target_date"].iloc[-1]).strftime("%a %d %b")
                 st.caption(
@@ -163,23 +174,33 @@ with tab_live:
     else:
         probs = res["up_probability"].astype(float).to_numpy()
         actual = res["actual_up"].to_numpy(dtype=float)
-        brier = float(np.mean((probs - actual) ** 2))
         ece = compute_expected_calibration_error(probs, actual)
-        hit = float(res["is_correct"].mean())
-        base_up = float(actual.mean())
+        board = scoreboard(res)
+        edge = board.edge
+        brier, base_brier = float(board.brier or 0.0), float(board.base_brier or 0.0)
+        st.markdown(
+            f"**{board.verdict}** {board.scored} predictions over {board.days} market days, "
+            f"counting one per stock per day made before the open."
+        )
         kpi_row(
             [
                 (
                     "Hit rate",
-                    f"{hit:.1%}",
-                    f"{len(res)} scored predictions",
-                    "up" if hit >= 0.5 else "down",
+                    f"{board.hit_rate:.1%}" if board.hit_rate is not None else "—",
+                    f"{board.directional} BUY and SELL calls",
+                    "muted" if edge is None else "up" if edge > 0 else "down",
+                ),
+                (
+                    "Simple rule",
+                    f"{board.rule_rate:.1%}" if board.rule_rate is not None else "—",
+                    f"{board.rule_label}, same days" if board.rule else "No calls yet",
+                    "muted",
                 ),
                 (
                     "Brier score",
                     f"{brier:.3f}",
-                    "Coin flip scores 0.250",
-                    "up" if brier < 0.25 else "down",
+                    f"To beat: {base_brier:.3f}",
+                    "up" if brier < base_brier else "down",
                 ),
                 (
                     "Calibration error",
@@ -187,14 +208,8 @@ with tab_live:
                     "Gap between stated and real odds",
                     "up" if ece < 0.05 else "warn" if ece < 0.10 else "down",
                 ),
-                (
-                    "Up days",
-                    f"{base_up:.0%}",
-                    "Sessions that closed higher",
-                    "muted",
-                ),
             ],
-            ["pf_hit_rate", "pf_brier", "pf_ece", "pf_up_days"],
+            ["pf_hit_rate", "pf_rule", "pf_brier", "pf_ece"],
         )
         st.write("")
         c1, c2 = st.columns([1, 1.3], gap="large")
@@ -216,12 +231,14 @@ with tab_live:
                     columns={
                         "symbol": "Stock",
                         "predictions": "Scored",
+                        "calls": "BUY/SELL",
                         "hit_rate": "Hit rate",
+                        "rule_rate": "Simple rule",
                         "brier": "Brier",
                         "last_target": "Last scored",
                     }
                 )
-                table["Hit rate"] = table["Hit rate"] * 100
+                table[["Hit rate", "Simple rule"]] = table[["Hit rate", "Simple rule"]] * 100
                 st.dataframe(
                     table,
                     hide_index=True,
@@ -231,6 +248,7 @@ with tab_live:
                         "Hit rate": st.column_config.ProgressColumn(
                             min_value=0.0, max_value=100.0, format="%.0f%%"
                         ),
+                        "Simple rule": st.column_config.NumberColumn(format="%.0f%%"),
                         "Brier": st.column_config.NumberColumn(format="%.3f"),
                     },
                 )

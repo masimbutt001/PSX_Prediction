@@ -2495,6 +2495,7 @@ def schedule_status() -> None:
     import json
 
     from psx_predictor.config.loader import load_config
+    from psx_predictor.scheduler.jobs import EOD_RUN_TIME_FRI, EOD_RUN_TIME_MON_THU
     from psx_predictor.storage.paths import get_storage_paths
 
     cfg = load_config()
@@ -2513,8 +2514,9 @@ def schedule_status() -> None:
     timing_table.add_column("Topological Steps Executed", style="white")
 
     steps_desc = "Prices -> News -> Macro -> Features -> Predict -> Audit"
-    timing_table.add_row("Monday - Thursday", "15:30 PKT", "16:00 PKT", steps_desc)
-    timing_table.add_row("Friday", "16:30 PKT", "17:00 PKT", steps_desc)
+    mon_thu, fri = f"{EOD_RUN_TIME_MON_THU:%H:%M} PKT", f"{EOD_RUN_TIME_FRI:%H:%M} PKT"
+    timing_table.add_row("Monday - Thursday", "15:30 PKT", mon_thu, steps_desc)
+    timing_table.add_row("Friday", "16:30 PKT", fri, steps_desc)
     console.print(timing_table)
     console.print()
 

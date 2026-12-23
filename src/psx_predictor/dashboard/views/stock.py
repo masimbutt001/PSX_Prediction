@@ -266,11 +266,13 @@ with right:
             conf = latest.get("confidence")
             rec = data.track_record(preds, last_n=60)
             rec_row = rec[rec["symbol"] == symbol]
-            track = (
-                f"{float(rec_row['hit_rate'].iloc[0]):.0%} of {int(rec_row['predictions'].iloc[0])}"
-                if not rec_row.empty
-                else "—"
-            )
+            track = "—"
+            if not rec_row.empty and int(rec_row["calls"].iloc[0]) > 0:
+                r0 = rec_row.iloc[0]
+                track = (
+                    f"{float(r0['hit_rate']):.0%} of {int(r0['calls'])} calls "
+                    f"(simple rule {float(r0['rule_rate']):.0%})"
+                )
             research = data.parse_json(latest.get("research_json"))
             conf_txt = f"{float(conf):.0%}" if conf is not None and not pd.isna(conf) else "—"
             facts = [

@@ -65,16 +65,16 @@ if s30["hit_rate"] is not None:
         (
             "Hit rate, 30 days",
             f"{s30['hit_rate']:.1%}",
-            f"{s30['n']} scored predictions",
-            "up" if s30["hit_rate"] >= 0.5 else "down",
+            f"{s30['rule_label']}: {s30['rule_rate']:.1%}",
+            "up" if s30["edge"] > 0 else "down",
         )
     )
     cards.append(
         (
             "Brier score, 30 days",
             f"{s30['brier']:.3f}",
-            "Coin flip scores 0.250",
-            "up" if s30["brier"] < 0.25 else "down",
+            f"To beat: {s30['base_brier']:.3f}",
+            "up" if s30["brier"] < s30["base_brier"] else "down",
         )
     )
 elif s_all["hit_rate"] is not None:
@@ -82,11 +82,18 @@ elif s_all["hit_rate"] is not None:
         (
             "Hit rate, all time",
             f"{s_all['hit_rate']:.1%}",
-            f"{s_all['n']} scored predictions",
+            f"{s_all['rule_label']}: {s_all['rule_rate']:.1%}",
             "muted",
         )
     )
-    cards.append(("Brier score", f"{s_all['brier']:.3f}", "Coin flip scores 0.250", "muted"))
+    cards.append(
+        (
+            "Brier score",
+            f"{s_all['brier']:.3f}",
+            f"To beat: {s_all['base_brier']:.3f}",
+            "muted",
+        )
+    )
 else:
     cards.append(("Hit rate", "—", "No scored predictions yet", "muted"))
     cards.append(("Brier score", "—", "No scored predictions yet", "muted"))

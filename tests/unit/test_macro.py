@@ -9,7 +9,6 @@ import pytest
 from typer.testing import CliRunner
 
 from psx_predictor.cli.main import app
-from psx_predictor.collectors.dps_collector import DPSCollector
 from psx_predictor.macro.market_collector import MarketMacroCollector
 from psx_predictor.macro.sbp_collector import SBPMacroCollector
 from psx_predictor.macro.schemas import MacroDataPoint, MacroIndicatorType
@@ -70,7 +69,6 @@ def _offline_market(monkeypatch: pytest.MonkeyPatch) -> None:
             return pd.DataFrame()
 
     monkeypatch.setattr(yfinance, "Ticker", _NoData)
-    monkeypatch.setattr(DPSCollector, "fetch_raw", lambda self, symbol, start, end: [])
     monkeypatch.setattr(MarketMacroCollector, "_kse100_from_dps_home", lambda self, s, e: [])
 
 

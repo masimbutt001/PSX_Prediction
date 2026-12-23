@@ -75,19 +75,16 @@ HELP: dict[str, HelpTopic] = {
     "ov_hit_rate": _t(
         "Hit rate",
         """
-        **What it is:** the share of past predictions that turned out right, once the real
-        close was known.
+        **What it is:** the share of past BUY and SELL calls that turned out right. A **BUY**
+        is right if the stock closed higher, a **SELL** if it closed flat or lower.
 
-        **What counts as right:**
-        - A **BUY** is right if the stock closed higher.
-        - A **SELL** is right if it closed flat or lower.
-        - A **HOLD** is right if the stock moved less than 0.75% either way.
+        **What counts:** one call per stock per market day, and only if it was made before
+        that market day opened. Re-runs and late calls are left out.
 
-        **How to read it:** 50% is what guessing would get. Above 50% is shown green, below
-        is red. Compare it with the share of days that went up on the Performance page: if
-        stocks rose on 55% of days, always saying BUY would already score about 55%. The
-        number under it is how many predictions were scored; with few, the rate jumps around
-        a lot.
+        **How to read it:** compare it with the simple rule written under it. That rule always
+        makes the same call. When prices mostly fall, always saying SELL is right most of the
+        time without knowing anything, so the model only adds something when its number is
+        higher (green). Red means the simple rule did as well or better.
         """,
     ),
     "ov_brier": _t(
@@ -97,10 +94,10 @@ HELP: dict[str, HelpTopic] = {
         direction. For each prediction it takes the gap between the stated chance of UP and
         what happened (1 if the stock rose, 0 if not), squares it, and averages them all.
 
-        **How to read it:** **lower is better**. 0 would be perfect. Always saying 50%
-        scores exactly **0.250**, which is a coin flip. So a score **below 0.250** (green)
-        means the probabilities carry some real information, and **above 0.250** (red) means
-        they do worse than saying 50% every time.
+        **How to read it:** **lower is better**, and 0 would be perfect. The number under it
+        is what you would score by stating the same average chance for every stock every day.
+        Below that number (green) the percentages carry some real information. Above it (red)
+        they do not.
         """,
     ),
     "ov_usdpkr": _t(
@@ -367,8 +364,8 @@ HELP: dict[str, HelpTopic] = {
         - **Model** is the method used, normally XGBoost, retrained on this stock's own price
           history each time.
         - **Research** is the stance from your newest research file, if any.
-        - **Hit rate, 60 sessions** is how many of this stock's last 60 scored predictions
-          were right.
+        - **Hit rate, 60 sessions** is how many of this stock's BUY and SELL calls were right
+          over its last 60 scored sessions, next to the rule of always making the same call.
 
         If research disagrees with the model's direction, a warning appears below.
         """,
@@ -393,7 +390,8 @@ HELP: dict[str, HelpTopic] = {
         model gave, the **actual move** of the close on that day, and the **result**.
 
         **Result:** **Correct** in green, **Missed** in red, or **Pending** when that
-        session's close is not in the data yet. A BUY is correct if the stock rose, a SELL if
+        session's close is not in the data yet. **Late** means it was made after that session
+        had opened, so it does not count. A BUY is correct if the stock rose, a SELL if
         it was flat or fell, and a HOLD if it moved less than 0.75%.
         """,
     ),
@@ -435,13 +433,14 @@ HELP: dict[str, HelpTopic] = {
     "pf_hit_rate": _t(
         "Hit rate",
         """
-        **What it is:** the share of scored predictions that were right in the chosen window.
-        A BUY is right if the stock rose, a SELL if it was flat or fell, and a HOLD if it moved
-        less than 0.75%.
+        **What it is:** the share of BUY and SELL calls that were right in the chosen window.
+        A BUY is right if the stock rose, a SELL if it was flat or fell. HOLD calls are not
+        part of it, because they do not say which way the price will go.
 
-        **How to read it:** green at 50% or more, red below. The fair comparison is the
-        **Up days** card: if stocks rose on 55% of days, saying BUY every day would already
-        score about 55%. A model is only useful if it beats that.
+        **What counts:** one call per stock per market day, made before that day's market
+        opened. Re-runs are counted once and late calls are left out.
+
+        **How to read it:** green when it beats the **Simple rule** card, red when it does not.
         """,
     ),
     "pf_brier": _t(
@@ -451,9 +450,9 @@ HELP: dict[str, HelpTopic] = {
         the gap between the chance of UP it gave and what happened (1 for up, 0 for not up),
         then averages.
 
-        **How to read it:** **lower is better**, 0 is perfect. Saying 50% every time scores
-        exactly **0.250**. Below 0.250 (green) means the percentages contain some real
-        information. Above 0.250 (red) means they are worse than a coin flip.
+        **How to read it:** **lower is better**, 0 is perfect. The number under it is the score
+        for stating the same average chance every time. Below it (green) means the percentages
+        contain some real information. Above it (red) means they do not.
         """,
     ),
     "pf_ece": _t(
@@ -469,15 +468,19 @@ HELP: dict[str, HelpTopic] = {
         **0.10** is poor (red). A low error means you can take a "60%" roughly at face value.
         """,
     ),
-    "pf_up_days": _t(
-        "Up days",
+    "pf_rule": _t(
+        "Simple rule",
         """
-        **What it is:** the share of scored sessions where the stock closed higher than the
-        day before.
+        **What it is:** how often you would have been right by making the same call every time,
+        always BUY or always SELL, on exactly the same stocks and days. The better of the two
+        is shown.
 
-        **Why it matters:** it is the baseline to beat. If 55% of days were up, a lazy rule of
-        always saying BUY would be right about 55% of the time. Compare it with the hit rate:
-        a hit rate below this number means the model adds nothing over that lazy rule.
+        **Why it matters:** it is the number to beat. In a falling month always saying SELL is
+        right most of the time, so a high hit rate alone proves nothing.
+
+        **The line above the cards** says whether the model is ahead, and whether the lead is
+        big enough to trust. Stocks move together, so each market day counts as one test. With
+        fewer than 40 days, or a small lead, it can still be luck.
         """,
     ),
     "pf_calibration": _t(
@@ -513,7 +516,8 @@ HELP: dict[str, HelpTopic] = {
           **Actual move** is the change between them.
         - **Went** says whether the stock closed up, down or flat.
         - **Result** is Right or Wrong. **Pending** means that day has not closed yet, or
-          the daily run has not scored it yet.
+          the daily run has not scored it yet. **Late** means the call was made after that
+          market day had opened, so it does not count.
 
         **How it is scored:** a BUY is right when the stock closes higher than the day
         before. A SELL is right when it closes flat or lower. A HOLD is right when the move
@@ -529,9 +533,11 @@ HELP: dict[str, HelpTopic] = {
         **What it is:** the same scores, split by stock, for the chosen window, sorted with
         the best hit rate first.
 
-        **The columns:** **Scored** is how many predictions have a known result, **Hit rate**
-        is the share that were right, **Brier** is the probability score (below 0.250 beats a
-        coin flip) and **Last scored** is the newest session scored.
+        **The columns:** **Scored** is how many predictions have a known result, **BUY/SELL**
+        is how many of them were BUY or SELL calls, **Hit rate** is the share of those that
+        were right, **Simple rule** is the share you would get by always making the same call
+        on this stock, **Brier** is the probability score (lower is better) and **Last scored**
+        is the newest session scored.
 
         **How to read it:** stocks with only a few scored predictions can show very high or
         very low rates by luck. Trust rows with more predictions. **Export** saves every scored
@@ -935,7 +941,8 @@ HELP: dict[str, HelpTopic] = {
         **What it is:** how many predictions are stored, one per stock per session.
 
         **Duplicates ignored:** running the update twice for the same session logs a second
-        prediction. The dashboard keeps only the newest one and counts the rest here.
+        prediction. The dashboard keeps the last one made before the market opened and counts
+        the rest here.
         """,
     ),
     "pl_run_now": _t(

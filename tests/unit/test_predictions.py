@@ -176,6 +176,7 @@ class TestPredictionAuditor:
         # 1. Create 2 predictions: 2024-01-03 (UP forecast) and 2024-01-04 (DOWN forecast)
         rec1 = PredictionRecord(
             symbol="OGDC",
+            generated_at="2024-01-02T13:00:00+00:00",
             target_date="2024-01-03",
             model_name="XGBoost",
             up_probability=0.80,
@@ -183,6 +184,7 @@ class TestPredictionAuditor:
         )
         rec2 = PredictionRecord(
             symbol="OGDC",
+            generated_at="2024-01-03T13:00:00+00:00",
             target_date="2024-01-04",
             model_name="XGBoost",
             up_probability=0.20,
