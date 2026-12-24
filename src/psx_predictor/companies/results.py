@@ -1,8 +1,9 @@
 """What a company's results notice said: earnings per share against a year before.
 
 PSX notices only say "Financial Results for the Quarter Ended ...". The numbers come from
-the company page (see figures.py). This module works out which quarter or year a notice is
-about, puts the two together and calls the result good or bad.
+the company page (see figures.py) and, for the whole group, from PSX's list of financial
+announcements (see group.py). This module works out which quarter or year a notice is about,
+puts these together and calls the result good or bad.
 """
 
 from __future__ import annotations
@@ -11,11 +12,14 @@ import calendar
 import datetime as dt
 import re
 from collections import Counter
-from typing import Iterable, NamedTuple, Optional
+from typing import TYPE_CHECKING, Any, Iterable, NamedTuple, Optional
 
 import pandas as pd
 
 from psx_predictor.companies.figures import compared
+
+if TYPE_CHECKING:
+    from psx_predictor.companies.group import GroupEarnings
 
 # Smaller changes of the earnings per share count as "about the same".
 SAME_WITHIN = 0.05
@@ -133,10 +137,14 @@ def _day(value: dt.date) -> str:
     return f"{value.day} {value:%b %Y}"
 
 
-def describe(eps: float, before: Optional[float], kind: str, end: dt.date) -> ResultNote:
+def describe(
+    eps: float, before: Optional[float], kind: str, end: dt.date, who: str = ""
+) -> ResultNote:
     """Good or bad, and by how much, from two earnings-per-share numbers."""
     span = f"the {kind} to {_day(end)}"
     start = f"Earned Rs {eps:,.2f}" if eps >= 0 else f"Lost Rs {-eps:,.2f}"
+    if who:
+        start = f"{who} {start[0].lower()}{start[1:]}"
     if before is None or pd.isna(before):
         return ResultNote(0.0, "NEUTRAL", f"{start} per share in {span}.")
     growth = (eps - before) / abs(before) if before else float((eps > 0) - (eps < 0))
@@ -167,8 +175,47 @@ def change_text(eps: float, before: Optional[float]) -> str:
     return f"{eps / before:.1f} times" if eps >= 3 * before else f"{eps / before - 1:+.0%}"
 
 
+class Reading(NamedTuple):
+    """The numbers of one result that count, and what they say."""
+
+    accounts: str  # "Group" or "Company"
+    eps: float
+    before: Optional[float]
+    alone: float  # the company without its subsidiaries
+    note: ResultNote
+
+
+def read_result(
+    row: Any, period: Period, year_end: int, group: Optional[GroupEarnings] = None
+) -> Reading:
+    """Judge a result by the whole group where PSX lists it, else by the company alone.
+
+    Shareholders own the group. Without a year-before number for the group the result gets no
+    verdict, unless the group earned about the same as the company alone.
+    """
+    alone = float(row.eps)
+    alone_before = None if pd.isna(row.eps_before) else float(row.eps_before)
+    found = group.find(row.symbol, period, year_end) if group is not None else None
+    close = found is not None and abs(found.eps - alone) <= SAME_WITHIN * abs(alone)
+    if found is None or (found.before is None and close):
+        note = describe(alone, alone_before, period.kind, period.end)
+        return Reading("Company", alone, alone_before, alone, note)
+    note = describe(found.eps, found.before, period.kind, period.end, "The group")
+    missing = " Its number of a year before is not known." if found.before is None else ""
+    own = f"earned Rs {alone:,.2f}" if alone >= 0 else f"lost Rs {-alone:,.2f}"
+    if alone_before is not None:
+        was = "" if alone_before >= 0 else "a loss of "
+        own += f" (a year before: {was}Rs {abs(alone_before):,.2f})"
+    text = f"{note.text}{missing} The company alone {own}."
+    return Reading("Group", found.eps, found.before, alone, note._replace(text=text))
+
+
 def results_table(
-    figures: pd.DataFrame, notices: pd.DataFrame, today: dt.date, symbols: Iterable[str]
+    figures: pd.DataFrame,
+    notices: pd.DataFrame,
+    today: dt.date,
+    symbols: Iterable[str],
+    group: Optional[GroupEarnings] = None,
 ) -> pd.DataFrame:
     """Newest result of each company, best change first.
 
@@ -184,30 +231,36 @@ def results_table(
         year_end = year_end_month(own["title"], table, today)
         if year_end is None:
             continue
-        newest = table.iloc[0]
-        kind, year, quarter = newest["kind"], int(newest["fiscal_year"]), int(newest["quarter"])
+        table = table[table["eps"].notna()]
+        if table.empty:
+            continue
+        newest = next(table.itertuples(index=False))
+        kind, year, quarter = str(newest.kind), int(newest.fiscal_year), int(newest.quarter)
         end = period_end(kind, year, quarter, year_end)
         said = [
             row.day
             for row in own[own["is_result"]].itertuples(index=False)
             if notice_period(row.title, row.day, year_end).end == end
         ]
-        note = describe(float(newest["eps"]), newest["eps_before"], kind, end)
+        read = read_result(newest, Period(kind, year, quarter, end), year_end, group)
+        eps, before = read.eps, read.before
         rows.append(
             {
                 "symbol": symbol,
                 "announced": min(said) if said else None,
                 "period_end": end,
                 "kind": kind,
-                "eps": newest["eps"],
-                "eps_before": newest["eps_before"],
-                "score": note.score,
-                "label": note.label,
-                "text": note.text,
-                "change": change_text(float(newest["eps"]), newest["eps_before"]),
-                "growth": (newest["eps"] - newest["eps_before"]) / abs(newest["eps_before"] or 1.0),
-                "sales_change": newest["sales_change"],
-                "profit_change": newest["profit_change"],
+                "accounts": read.accounts,
+                "eps": eps,
+                "eps_before": before,
+                "eps_alone": read.alone,
+                "score": read.note.score,
+                "label": read.note.label,
+                "text": read.note.text,
+                "change": change_text(eps, before),
+                "growth": None if before is None else (eps - before) / abs(before or 1.0),
+                "sales_change": newest.sales_change,
+                "profit_change": newest.profit_change,
             }
         )
     out = pd.DataFrame(rows)
@@ -219,7 +272,10 @@ def results_table(
 
 
 def result_notes(
-    figures: pd.DataFrame, notices: pd.DataFrame, today: dt.date
+    figures: pd.DataFrame,
+    notices: pd.DataFrame,
+    today: dt.date,
+    group: Optional[GroupEarnings] = None,
 ) -> dict[str, ResultNote]:
     """What each results notice said, by notice id, where the numbers are known."""
     notes: dict[str, ResultNote] = {}
@@ -235,7 +291,5 @@ def result_notes(
             period = notice_period(row.title, row.day, year_end)
             found = known.get((period.kind, period.fiscal_year, period.quarter))
             if found is not None and pd.notna(found.eps):
-                notes[str(row.id)] = describe(
-                    float(found.eps), found.eps_before, period.kind, period.end
-                )
+                notes[str(row.id)] = read_result(found, period, year_end, group).note
     return notes

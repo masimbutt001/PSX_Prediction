@@ -222,6 +222,7 @@ class DailyPipelineRunner:
             return "[DRY-RUN] Simulated news collection and sentiment scoring"
 
         from psx_predictor.companies.events import update_events
+        from psx_predictor.companies.group import update_announced
         from psx_predictor.news.dps_announcements import DPSAnnouncementsCollector
         from psx_predictor.news.processor import NewsNLPProcessor
         from psx_predictor.news.rss_collector import RSSNewsCollector
@@ -268,6 +269,11 @@ class DailyPipelineRunner:
             parts.append(f"calendar (payouts: {events['payouts']}, meetings: {events['meetings']})")
         except Exception as exc:
             errors.append(f"dividend and meeting calendar: {exc}")
+        try:
+            # One request to PSX and no second try: the next daily run reads the same list.
+            parts.append(f"{update_announced(self.paths)} new numbers from PSX's results list")
+        except Exception as exc:
+            errors.append(f"PSX results list: {exc}")
 
         proc_res = processor.process_all(dry_run=False)
         msg = f"Ingested {', '.join(parts)}, created {proc_res.new_signals_created} signals"

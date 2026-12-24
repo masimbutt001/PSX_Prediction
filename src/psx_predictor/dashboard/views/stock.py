@@ -416,6 +416,7 @@ with tab_results:
                 table.style.map(_change, subset=["EPS change"]),
                 hide_index=True,
                 width="stretch",
+                placeholder="—",
                 column_config={
                     "EPS": st.column_config.NumberColumn("Earned per share (Rs)", format="%.2f"),
                     "EPS change": st.column_config.NumberColumn(
@@ -425,6 +426,8 @@ with tab_results:
                     "Profit": st.column_config.NumberColumn("Profit (Rs million)", format="%,.0f"),
                 },
             )
+            if len(newest) and newest.iloc[0]["accounts"] == "Group":
+                st.caption("The table shows the company's own accounts, without the group.")
     with r_right:
         if paid.empty:
             st.caption("No payout saved for this stock yet.")
@@ -664,11 +667,11 @@ with tab_news:
             )
         st.html("".join(rows))
 with tab_research:
-    inline_help("The research applied to the latest prediction.", "sd_research")
+    inline_help("The newest research when the latest forecast was made.", "sd_research")
     snap_r = data.parse_json(latest.get("research_json")) if latest else {}
     if not snap_r:
         st.caption(
-            f"No research applied to the latest {symbol} prediction. "
+            f"There was no research on {symbol} when the latest forecast was made. "
             "Add a research file from the Research page."
         )
     else:

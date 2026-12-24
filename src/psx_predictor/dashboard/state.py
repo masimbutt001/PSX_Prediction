@@ -324,10 +324,12 @@ def company_figures(symbol: str) -> pd.DataFrame:
 def company_results() -> pd.DataFrame:
     """The newest result of every followed and owned stock, best change first."""
     from psx_predictor.companies.figures import load_figures
+    from psx_predictor.companies.group import load_group
     from psx_predictor.companies.results import results_table
 
     figures = load_figures(get_paths())
-    return results_table(figures, company_notices(), today(), _followed_and_owned())
+    group = load_group(get_paths(), figures)
+    return results_table(figures, company_notices(), today(), _followed_and_owned(), group)
 
 
 @st.cache_data(ttl=CACHE_TTL_SECONDS, show_spinner=False)

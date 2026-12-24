@@ -241,7 +241,7 @@ uv run psx paper update                  # note what each account wants before t
 ### Results and dividend calendar (`psx calendar`)
 ```bash
 uv run psx calendar show                 # coming dividends and meetings, newest results
-uv run psx calendar update               # read the dividend and meeting lists again
+uv run psx calendar update               # read the dividend, meeting and results lists again
 ```
 
 ### Studies (`psx quant`, `psx smartmoney`, `psx flows`)

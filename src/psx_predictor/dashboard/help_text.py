@@ -108,6 +108,12 @@ HELP: dict[str, HelpTopic] = {
         year before. From three times as much on, it says how many times. When one of the two
         periods was a loss there is no fair percentage, so it says that in words.
 
+        **Company or group:** a company that owns others, such as HUBC or LUCK, publishes two
+        results: one for itself and one for the whole group. The table uses the group where PSX
+        lists it, because shareholders own a part of the whole group. "—" means the group's
+        number of a year before is not known yet, so there is no fair comparison. The sales
+        column is always the company's own.
+
         **Careful:** the market often expects a result already. A good number does not mean that
         the price will rise, and this table is not used by the forecast.
         """,
@@ -611,6 +617,10 @@ HELP: dict[str, HelpTopic] = {
           PSX companies that year runs from July 2026 to June 2027.
         - **Part of the price** is the dividend divided by the share price just before it.
 
+        The line at the top uses the whole group where the company owns others, such as HUBC or
+        LUCK. The table shows the company's own accounts, because PSX's company page lists only
+        those.
+
         A quarter gets its comparison once figures for the same quarter of the year before are
         saved, so older quarters can be empty.
         """,
@@ -630,9 +640,10 @@ HELP: dict[str, HelpTopic] = {
         """,
     ),
     "sd_research": _t(
-        "Research used in the prediction",
+        "Research beside the forecast",
         """
-        **What it is:** the research file that was applied to this stock's latest prediction.
+        **What it is:** the newest research on this stock when its latest forecast was made. It
+        is shown for comparison. The forecast itself does not use it.
 
         - **Stance:** the research recommendation, such as buy, hold or sell.
         - **Outlook 1-4 weeks:** the short-term view from -1 (very negative) to +1 (very
@@ -1006,7 +1017,7 @@ HELP: dict[str, HelpTopic] = {
         """
         **What it is:** every research file saved for this stock, with its headline scores.
 
-        **How to read it:** **Status OK** files are used in predictions, **INVALID** files are
+        **How to read it:** **Status OK** files are shown and compared, **INVALID** files are
         ignored (open the list of invalid files above to see why). **Video** says whether a
         research video exists for that date. Pick a file with **Research date** below to read
         it.
@@ -1031,18 +1042,19 @@ HELP: dict[str, HelpTopic] = {
         - **Sentiment:** overall tone from -1 (very negative) to +1 (very positive).
         - **Risk:** 0 to 100, higher is riskier.
         - **Confidence:** how sure the research was. It also scales how much the research
-          counts in predictions.
+          counts in the ranking at the top of this page.
         """,
     ),
     "rs_weight": _t(
-        "How research reaches predictions",
+        "Research and the forecast",
         """
-        **What it is:** research scores are added as extra inputs to the prediction model for
-        this stock.
+        **What it is:** a comparison only. The daily forecast comes from prices and trading
+        volume. Research is not part of it, because there are too few research dates to learn
+        from.
 
-        **The weight** is how much this research counts today. It starts at the research
-        confidence, halves every 30 days and becomes zero after 120 days. Each past session
-        only uses research dated on or before it, so the model never sees the future.
+        **The weight** is how much this research counts in the ranking at the top of this page.
+        It starts at the research confidence, halves every 30 days and becomes zero after 120
+        days.
 
         The line under it says whether the research direction **agrees with** the latest
         signal, **disagrees**, or is neutral.
@@ -1067,8 +1079,7 @@ HELP: dict[str, HelpTopic] = {
         **What it is:** a form to ask for new work on one or more stocks.
 
         - **Deep research** is a full research report: news, results, dividends, valuation,
-          catalysts, risks and scores. It is saved as a research file that the predictions
-          also use.
+          catalysts, risks and scores. You read it on the Research page.
         - **Research video** turns the newest research for the stock into a narrated,
           animated video of a few minutes. It needs research first, so the form offers to
           request that too.
