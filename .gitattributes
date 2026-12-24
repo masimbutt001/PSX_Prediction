@@ -1,0 +1,2 @@
+# Windows only finds the labels in a .bat file reliably with Windows line endings.
+*.bat text eol=crlf
