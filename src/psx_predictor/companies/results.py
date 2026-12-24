@@ -23,6 +23,8 @@ if TYPE_CHECKING:
 
 # Smaller changes of the earnings per share count as "about the same".
 SAME_WITHIN = 0.05
+# A group this close to the company alone can borrow the company's year-before comparison.
+CLOSE_GROUP = 0.10
 # Results come at least this many days after the period has ended.
 SOONEST_RESULT_DAYS = 15
 
@@ -196,7 +198,7 @@ def read_result(
     alone = float(row.eps)
     alone_before = None if pd.isna(row.eps_before) else float(row.eps_before)
     found = group.find(row.symbol, period, year_end) if group is not None else None
-    close = found is not None and abs(found.eps - alone) <= SAME_WITHIN * abs(alone)
+    close = found is not None and abs(found.eps - alone) <= CLOSE_GROUP * abs(alone)
     if found is None or (found.before is None and close):
         note = describe(alone, alone_before, period.kind, period.end)
         return Reading("Company", alone, alone_before, alone, note)

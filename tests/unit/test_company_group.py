@@ -63,6 +63,9 @@ PAGE = _page(
             _row("Systems Limited", "30/09/2026(IIIQ)", "4,993.692 (UCS)", " 3.26"),
             _row("Systems Limited", "30/09/2026(IIIQ)", "9,084.900 (CS)", " 5.93"),
             _row("Fauji Cement Company Limited", "30/09/2026(IQ)", "4,958.143", " 2.02"),
+            # PSX swapped the two words here: 14.27 is the group.
+            _row("Fatima Fertilizer Company Limited", "30/09/2026(IIIQ)", "1 (CS)", " 9.68"),
+            _row("Fatima Fertilizer Company Limited", "30/09/2026(IIIQ)", "1 (UCS)", " 14.27"),
         ],
     ),
     (
@@ -77,6 +80,8 @@ PAGE = _page(
         [
             _row("Systems Limited", "30/06/2026(HYR)", "6,050.394 (CS)", " 3.95"),
             _row("Systems Limited", "30/06/2026(HYR)", "3,460.546 (UCS)", " 2.26"),
+            _row("Fatima Fertilizer Company Limited", "30/06/2026(HYR)", "1 (CS)", " 9.73"),
+            _row("Fatima Fertilizer Company Limited", "30/06/2026(HYR)", "1 (UCS)", " 6.30"),
         ],
     ),
 )
@@ -93,6 +98,10 @@ ALONE = [
     ("SYS", "quarter", 2026, 1, 1.10),
     ("SYS", "quarter", 2026, 2, 1.16),
     ("SYS", "quarter", 2026, 3, 1.00),
+    ("FATIMA", "quarter", 2025, 3, 4.54),
+    ("FATIMA", "quarter", 2026, 1, 3.10),
+    ("FATIMA", "quarter", 2026, 2, 3.19),
+    ("FATIMA", "quarter", 2026, 3, 3.38),
     ("FCCL", "quarter", 2026, 1, 1.35),
     ("FCCL", "quarter", 2027, 1, 2.02),
 ]
@@ -100,6 +109,7 @@ NAMES = {
     "AIRLINK": {"air link communication"},
     "MLCF": {"maple leaf cement factory"},
     "SYS": {"systems"},
+    "FATIMA": {"fatima fertilizer company"},
     "FCCL": {"fauji cement company"},
 }
 RESEARCH = {
@@ -128,6 +138,7 @@ def _notices(*rows: tuple[str, str, dt.date]) -> pd.DataFrame:
     )
 
 
+FOUR = ["AIRLINK", "MLCF", "SYS", "FCCL"]
 NOTICES = _notices(
     (
         "AIRLINK",
@@ -185,6 +196,7 @@ def test_company_key(name: str) -> None:
         ("MLCF", Period("quarter", 2027, 1, SEP), 6, Earned(3.54, None)),
         # Nine months less the first half.
         ("SYS", Period("quarter", 2026, 3, SEP), 12, Earned(1.98, 1.90)),
+        ("FATIMA", Period("quarter", 2026, 3, SEP), 12, Earned(4.54, None)),
         # A company without a group, and one that is not on the list.
         ("FCCL", Period("quarter", 2027, 1, SEP), 6, None),
         ("OGDC", Period("quarter", 2027, 1, SEP), 6, None),
@@ -202,7 +214,7 @@ def test_research_with_a_growth_that_does_not_fit_is_not_used() -> None:
 
 
 def test_results_follow_the_group() -> None:
-    table = results_table(_figures(), NOTICES, TODAY, list(NAMES), _group(RESEARCH))
+    table = results_table(_figures(), NOTICES, TODAY, FOUR, _group(RESEARCH))
     rows = table.set_index("symbol")
     assert rows["accounts"].to_dict() == {
         "FCCL": "Company",
@@ -233,7 +245,7 @@ def test_a_group_close_to_the_company_keeps_the_company_verdict() -> None:
         (
             "Oct 27, 2026",
             [
-                _row("Fauji Cement Company Limited", "30/09/2026(IQ)", "1 (CS)", " 2.09"),
+                _row("Fauji Cement Company Limited", "30/09/2026(IQ)", "1 (CS)", " 2.20"),
                 _row("Fauji Cement Company Limited", "30/09/2026(IQ)", "1 (UCS)", " 2.02"),
             ],
         )
