@@ -17,6 +17,7 @@ from psx_predictor.storage.paths import get_storage_paths
 
 if TYPE_CHECKING:
     from psx_predictor.dashboard.jobs import JobManager
+    from psx_predictor.research.facts import StockFacts
 
 CACHE_TTL_SECONDS = 300
 SYMBOL_KEY = "psx_symbol"
@@ -137,6 +138,14 @@ def research_stances() -> dict[str, str]:
         if cur is None or cur.research_date < rf.research_date:
             latest[rf.symbol] = rf
     return {sym: str(rf.report.recommendation.stance or "—").title() for sym, rf in latest.items()}
+
+
+@st.cache_data(ttl=CACHE_TTL_SECONDS, show_spinner=False)
+def stock_facts() -> "dict[str, StockFacts]":
+    """Official numbers and the fair value of every followed stock."""
+    from psx_predictor.research.facts import load_facts
+
+    return load_facts(get_paths(), today())
 
 
 @st.cache_data(ttl=CACHE_TTL_SECONDS, show_spinner=False)

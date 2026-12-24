@@ -1,4 +1,4 @@
-"""Warnings when the hand-kept reference tables (SBP rate, inflation, holidays) are out of date.
+"""Warnings when the hand-kept tables (SBP rate, inflation, holidays, Shariah) are out of date.
 
 These tables are typed in by hand, so nothing fails when they go stale: the numbers just
 stop being true. The checks here compare them with the dates on which new figures are due.
@@ -11,6 +11,7 @@ from typing import Any, Optional
 import yaml
 
 from psx_predictor.collectors.kmi30_members import KMI30Members
+from psx_predictor.companies.shariah import SHARIAH_FILENAME, load_shariah
 from psx_predictor.config.loader import find_default_config_dir, load_config
 from psx_predictor.macro.sbp_collector import MACRO_RATES_FILENAME
 from psx_predictor.news.calendar import (
@@ -82,6 +83,9 @@ def reference_data_warnings(
     holiday = holiday_list_warning(day, load_holidays(folder / HOLIDAYS_FILENAME))
     if holiday:
         warnings.append(holiday)
+    screen = load_shariah(folder / SHARIAH_FILENAME).warning(day)
+    if screen:
+        warnings.append(screen)
     if storage_paths is not None:
         followed = [s.symbol for s in load_config(folder).get_enabled_stocks()]
         members = KMI30Members(storage_paths).universe_warning(followed)

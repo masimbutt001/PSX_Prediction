@@ -101,6 +101,11 @@ def period_end(kind: str, fiscal_year: int, quarter: int, year_end: int) -> dt.d
     return _month_end(fiscal_year - (month < 1), month + 12 * (month < 1))
 
 
+def financial_quarter(end: dt.date, year_end: int) -> tuple[int, int]:
+    """(financial year, quarter) of a period that ends on this day."""
+    return end.year + (end.month > year_end), 4 - ((year_end - end.month) % 12) // 3
+
+
 def year_end_month(
     titles: Iterable[str], figures: Optional[pd.DataFrame] = None, today: Optional[dt.date] = None
 ) -> Optional[int]:
@@ -130,8 +135,7 @@ def notice_period(title: str, announced: dt.date, year_end: int) -> Period:
     _, end = title_period(title)
     if end is None or end > announced or end.month % 3:
         end = last_quarter_end(announced)
-    quarter = 4 - ((year_end - end.month) % 12) // 3
-    fiscal_year = end.year + (end.month > year_end)
+    fiscal_year, quarter = financial_quarter(end, year_end)
     return Period("year" if quarter == 4 else "quarter", fiscal_year, quarter, end)
 
 

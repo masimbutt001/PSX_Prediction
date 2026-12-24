@@ -5,7 +5,7 @@ Copy everything between the two `====` lines into Antigravity, with the
 `SYMBOLS` line first. Everything else can stay as it is.
 
 After it finishes, run `uv run psx research validate` to check the files, then open the
-Research page in the dashboard (`uv run psx dashboard`). The app reads schema version 1.0
+Research page in the dashboard (`uv run psx dashboard`). The app reads schema version 1.1
 (`D:\Development\PSX_Prediction\src\psx_predictor\research\schemas.py`); if you change the schema here, change it there too.
 
 ====================================================================
@@ -72,6 +72,13 @@ not edit any source code, and do not run git commands.
 8. **Same keys every time.** Every key in the schema must be present (including `video_brief`), even if its value is `null` or an empty list. Do not add extra keys at the top level (put anything extra in `notes`).
 9. **Balanced view.** List at least 3 risks and at least 2 catalysts. Do not be promotional.
 10. **This is research, not financial advice.** Keep the tone factual.
+11. **Group or company alone.** Companies with subsidiaries publish two results. Use the group (consolidated) numbers everywhere if they exist, never mix the two, and say in `accounts` which one it is. If section "Official numbers" below gives numbers for the stock, your EPS must match them; if it does not, explain why in `data_gaps`.
+12. **Work out the fair value yourself, every time.** Do not copy a broker target and do not take over the value or the stance of an earlier file. Write the inputs and the arithmetic into `fair_value_method`. Broker targets belong in `analyst_views` only.
+13. **Upside and discount are different numbers.** `upside_pct` = fair value / price - 1. A stock with 44% upside trades 31% below its fair value (1 - price / fair value). Check every such sentence.
+14. **P/E and P/B must fit the other fields.** `pe_ratio` = `last_close_pkr` / `eps_ttm_pkr`, `pb_ratio` = `last_close_pkr` / `book_value_per_share_pkr`.
+15. **Ratings are for all 30 stocks together.** Not every stock can be a BUY. Use HOLD when the price is close to the fair value and SELL when it is clearly above it.
+16. **Lasting links.** `url` is the address of the page itself, as the browser shows it after it has opened. Never save a link that starts with `https://vertexaisearch.cloud.google.com/` or another redirect; open it first and copy the final address.
+17. **Cash and debt.** Take `balance_sheet` and `cash_flow` from the newest published accounts and the last 2 to 3 full years. For energy companies look for overdue receivables (circular debt) in the notes to the accounts.
 
 ## Scoring rubric (fill `scores` consistently so scores can be compared over time)
 
@@ -96,14 +103,14 @@ Anchor points for -1 to 1 scores: -1.0 severe negative, -0.5 clearly negative, -
 
 `stance` should agree with the scores: STRONG_BUY and BUY need a positive `outlook_medium_term`; SELL and STRONG_SELL need a negative one.
 
-## JSON schema (version 1.0)
+## JSON schema (version 1.1)
 
 Write exactly this structure. Types are shown as placeholders. `number|null`
 means a JSON number or `null`. Lists may be empty `[]` but must be present.
 
 ```json
 {
-  "schema_version": "1.0",
+  "schema_version": "1.1",
   "symbol": "OGDC",
   "company_name": "string",
   "sector": "string",
@@ -142,10 +149,12 @@ means a JSON number or `null`. Lists may be empty `[]` but must be present.
     "stance": "STRONG_BUY|BUY|HOLD|SELL|STRONG_SELL",
     "horizon": "SHORT|MEDIUM|LONG",
     "fair_value_pkr": "number|null",
-    "fair_value_method": "string|null (e.g. DCF, P/E multiple, DDM, broker consensus)",
+    "fair_value_method": "string|null (your own calculation with its numbers, e.g. P/E 7.5 x EPS 28.0)",
     "upside_pct": "number|null (fair value vs last close)",
     "rationale": "string, 2-4 sentences"
   },
+
+  "accounts": "GROUP|COMPANY (which accounts every number in fundamentals and earnings uses)",
 
   "fundamentals": {
     "fiscal_year_end_month": "number 1..12|null",
@@ -169,6 +178,36 @@ means a JSON number or `null`. Lists may be empty `[]` but must be present.
     "current_ratio": "number|null",
     "source_ids": ["S1"]
   },
+
+  "balance_sheet": {
+    "accounts": "GROUP|COMPANY",
+    "period_end": "YYYY-MM-DD|null",
+    "total_assets_pkr_bn": "number|null",
+    "total_equity_pkr_bn": "number|null",
+    "current_assets_pkr_bn": "number|null",
+    "current_liabilities_pkr_bn": "number|null",
+    "cash_and_short_term_investments_pkr_bn": "number|null",
+    "interest_bearing_debt_pkr_bn": "number|null",
+    "islamic_financing_pkr_bn": "number|null",
+    "debt_split_known": "true|false (false: the accounts do not say which borrowing is Islamic)",
+    "non_compliant_investments_pkr_bn": "number|null",
+    "trade_receivables_pkr_bn": "number|null",
+    "overdue_energy_receivables_pkr_bn": "number|null (circular debt)",
+    "source_ids": ["S1"]
+  },
+
+  "cash_flow": [
+    {
+      "accounts": "GROUP|COMPANY",
+      "period": "string (full financial years, newest first, e.g. FY26)",
+      "period_end": "YYYY-MM-DD|null",
+      "operating_cash_flow_pkr_bn": "number|null",
+      "capital_expenditure_pkr_bn": "number|null (positive number)",
+      "dividends_paid_pkr_bn": "number|null (positive number)",
+      "net_income_pkr_bn": "number|null",
+      "source_ids": ["S1"]
+    }
+  ],
 
   "earnings": [
     {

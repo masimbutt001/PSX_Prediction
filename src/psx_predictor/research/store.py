@@ -15,6 +15,7 @@ from psx_predictor.research.links import LINKS_FILE, is_temporary
 from psx_predictor.research.schemas import (
     EXPECTED_TOP_LEVEL_KEYS,
     OPTIONAL_TOP_LEVEL_KEYS,
+    READABLE_SCHEMA_VERSIONS,
     RESEARCH_SCHEMA_VERSION,
     ResearchReport,
 )
@@ -77,7 +78,7 @@ def validate_research_data(
     except ValidationError as exc:
         return None, _format_validation_error(exc), warnings
 
-    if report.schema_version != RESEARCH_SCHEMA_VERSION:
+    if report.schema_version not in READABLE_SCHEMA_VERSIONS:
         warnings.append(
             f"schema_version is '{report.schema_version}', app expects "
             f"'{RESEARCH_SCHEMA_VERSION}'."

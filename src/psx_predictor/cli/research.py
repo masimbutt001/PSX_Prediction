@@ -1,5 +1,6 @@
 """`psx research ...`: research files and requests."""
 
+import datetime
 from typing import TYPE_CHECKING, Annotated, Optional
 
 import typer
@@ -75,7 +76,12 @@ def research_validate(
         typer.Option("--symbol", "-s", help="Only this symbol (e.g. OGDC)"),
     ] = None,
 ) -> None:
-    """Check research files against the schema; exits with code 1 if any file is invalid."""
+    """Check research files against the schema and PSX; exits with code 1 if any is invalid."""
+    from psx_predictor.news.calendar import PKT_TZ
+    from psx_predictor.research.checks import all_warnings
+    from psx_predictor.research.facts import load_facts
+
+    paths = ensure_directories(load_config().settings.data_dir)
     store = _research_store()
     files = store.scan(symbol)
     if not files:
@@ -83,6 +89,10 @@ def research_validate(
         return
 
     invalid = 0
+    # The checks against PSX only make sense for the newest file of a stock.
+    facts = load_facts(paths, datetime.datetime.now(PKT_TZ).date())
+    reports = {rf.path: rf.report for rf in files if rf.report is not None}
+    checked: set[str] = set()
     for rf in files:
         if rf.is_valid:
             console.print(f"[green]OK[/green]      {rf.path.name}")
@@ -91,7 +101,13 @@ def research_validate(
             console.print(f"[red]INVALID[/red] {rf.path.name}")
         for err in rf.errors:
             console.print(f"    [red]error:[/red] {err}")
-        for warn in rf.warnings:
+        warnings = list(rf.warnings)
+        if rf.is_valid and rf.report is not None:
+            same_stock = [r for r in reports.values() if r.symbol == rf.report.symbol]
+            known = None if rf.symbol in checked else facts.get(rf.symbol)
+            checked.add(rf.symbol)
+            warnings += all_warnings(rf.report, same_stock, known, rf.read_markdown() or "")
+        for warn in warnings:
             console.print(f"    [yellow]warning:[/yellow] {warn}")
         if not rf.markdown_path.exists():
             console.print(f"    [yellow]warning:[/yellow] no matching {rf.markdown_path.name}")
@@ -191,12 +207,17 @@ def research_request_add(
     ] = False,
 ) -> None:
     """Queue a deep research or research video request (same as the dashboard page)."""
-    from psx_predictor.research.requests import RequestError
+    from psx_predictor.news.calendar import PKT_TZ
+    from psx_predictor.research.facts import load_facts, official_numbers
+    from psx_predictor.research.requests import RequestError, normalize_symbols
 
+    paths = ensure_directories(load_config().settings.data_dir)
+    today = datetime.datetime.now(PKT_TZ).date()
     try:
-        req = _request_queue().add(
-            kind, symbols, note, {"language": language, "force": force}
-        )
+        facts = load_facts(paths, today, normalize_symbols(symbols))
+        numbers = official_numbers(facts.values())
+        options = {"language": language, "force": force}
+        req = _request_queue().add(kind, symbols, note, options, numbers)
     except RequestError as exc:
         console.print(f"[red]{exc}[/red]")
         raise typer.Exit(code=1) from exc

@@ -5,6 +5,7 @@ import json
 import pandas as pd
 import streamlit as st
 
+from psx_predictor.companies.shariah import load_shariah
 from psx_predictor.dashboard import state
 from psx_predictor.dashboard.components.help import (
     helped,
@@ -12,16 +13,24 @@ from psx_predictor.dashboard.components.help import (
     section_title,
 )
 from psx_predictor.dashboard.components.research_view import (
+    cash_table,
     create_score_history_chart,
+    earnings_table,
+    fair_value_table,
     files_table,
     overview_table,
+    periods_table,
     score_history,
+    shariah_table,
 )
 from psx_predictor.dashboard.components.ui import disclaimer, page_header
 from psx_predictor.dashboard.theme import style_figure
 from psx_predictor.predictions.registry import PredictionRegistry
+from psx_predictor.research.checks import all_warnings, check_periods
+from psx_predictor.research.facts import StockFacts
 from psx_predictor.research.features import research_context_for_date
 from psx_predictor.research.links import lasting_url, link_note, load_links
+from psx_predictor.research.schemas import ResearchReport
 from psx_predictor.research.store import ResearchStore
 from psx_predictor.research.videos import find_research_video, list_research_videos
 
@@ -76,8 +85,121 @@ symbol = st.selectbox("Stock", options, index=options.index(current) if current 
 state.select_symbol(symbol)
 
 sym_files = [f for f in all_files if f.symbol == symbol]
+facts = state.stock_facts().get(symbol)
+
+
+def show_fair_value(f: StockFacts) -> None:
+    section_title("Fair value from our own calculation", "rs_fair")
+    if f.fair is None:
+        st.info("There are too few numbers for a fair value.")
+        return
+    low, middle, high = f.fair.value
+    c = st.columns(4)
+    c[0].metric("Price", f"{f.price:,.2f}", help=f"Close of {f.price_day:%d %b %Y}")
+    c[1].metric("Low", f"{low:,.2f}")
+    c[2].metric("Middle", f"{middle:,.2f}", f"{f.fair.against(f.price):+.0%} from the price")
+    c[3].metric("High", f"{high:,.2f}")
+    st.markdown(
+        {
+            "below": "The price is **below the range**.",
+            "inside": "The price is **inside the range**.",
+            "above": "The price is **above the range**: buyers expect earnings to grow.",
+        }[f.fair.verdict(f.price)]
+    )
+    if f.fair.is_weak:
+        st.warning("This fair value says little. " + " ".join(f.fair.notes))
+    st.dataframe(
+        fair_value_table(f).style.format(precision=2, thousands=","),
+        width="stretch",
+        hide_index=True,
+    )
+
+
+def show_official(f: StockFacts) -> None:
+    section_title("Numbers from PSX", "rs_official")
+    st.dataframe(
+        earnings_table(f).style.format(precision=2, thousands=",", na_rep="—"),
+        width="stretch",
+        hide_index=True,
+        placeholder="—",
+    )
+    c = st.columns(4)
+    c[0].metric("Price / book value", f"{f.price_to_book:.2f}" if f.price_to_book else "—")
+    c[1].metric("Return on book value", f"{f.return_on_book:.0%}" if f.return_on_book else "—")
+    c[2].metric("Dividends, 12 months", f"Rs {f.dividends:,.2f}")
+    c[3].metric("Dividend yield", f"{f.dividend_yield:.1%}")
+    name = "the whole group" if f.accounts == "Group" else "the company alone"
+    note = f" {f.newest.note.text}" if f.newest else ""
+    st.caption(
+        f"The fair value uses the earnings of {name}. The book value comes from the "
+        f"newest research file.{note}"
+    )
+
+
+def show_shariah(f: StockFacts) -> None:
+    section_title("Shariah screening", "rs_shariah")
+    screen = load_shariah()
+    if not f.shariah:
+        st.info(f"{f.symbol} is not in the list of {screen.published:%d %b %Y}.")
+        return
+    st.dataframe(
+        shariah_table(f.shariah).style.format({"Percent": "{:.2f}"}),
+        width="stretch",
+        hide_index=True,
+    )
+    remark = screen.remarks.get(f.symbol)
+    if remark:
+        st.info(remark)
+    st.caption(
+        f"{f.symbol} is Shariah-compliant in the PSX list in force since "
+        f"{screen.in_force:%d %b %Y}, which uses the accounts to {screen.accounts_to:%d %b %Y} "
+        f"([notice {screen.notice}]({screen.source}))."
+    )
+
+
+def show_cash(f: StockFacts) -> None:
+    section_title("Cash and debt", "rs_cash")
+    money = f.money
+    if money is None or (money.balance is None and not money.cash):
+        st.info("Not collected yet. New research files bring these numbers.")
+        return
+    c = st.columns(3)
+    share = money.cash_share
+    c[0].metric("Cash per rupee of profit", f"Rs {share:.2f}" if share is not None else "—")
+    debt, late = money.debt_to_assets, money.overdue_share
+    c[1].metric("Interest-bearing debt / assets", f"{debt:.1f}%" if debt is not None else "—")
+    c[2].metric("Overdue energy bills / assets", f"{late:.1f}%" if late is not None else "—")
+    if money.cash:
+        st.dataframe(cash_table(money), width="stretch", hide_index=True, placeholder="—")
+    end = money.balance.period_end if money.balance else None
+    st.caption("Billion rupees." + (f" Balance sheet of {end:%d %b %Y}." if end else ""))
+
+
+def show_check(f: StockFacts, report: ResearchReport) -> None:
+    section_title("This research file against PSX", "rs_check")
+    checks = check_periods(report, f)
+    if not checks:
+        st.info("The file lists no earnings per share.")
+        return
+    st.dataframe(periods_table(checks), width="stretch", hide_index=True, placeholder="—")
+
+
+def show_facts(f: StockFacts, report: ResearchReport | None = None) -> None:
+    names = ["Fair value", "Numbers from PSX", "Shariah", "Cash and debt"]
+    tabs = st.tabs([*names, "Check of this file"] if report else names)
+    for i, show in enumerate((show_fair_value, show_official, show_shariah, show_cash)):
+        with tabs[i]:
+            show(f)
+    if report is not None:
+        with tabs[-1]:
+            show_check(f, report)
+
+
 if not sym_files:
     st.info(f"No research for {symbol} yet.")
+    if facts is not None:
+        show_facts(facts)
+    disclaimer()
     st.stop()
 
 inline_help(f"{len(sym_files)} research file(s) for {symbol}", "rs_files")
@@ -123,6 +245,13 @@ m[2].metric("Upside", f"{rec.upside_pct:.1f}%" if rec.upside_pct is not None els
 m[3].metric("Sentiment", f"{s.overall_sentiment:+.2f}" if s.overall_sentiment is not None else "-")
 m[4].metric("Risk", f"{s.risk_score:.0f}/100" if s.risk_score is not None else "-")
 m[5].metric("Confidence", f"{s.confidence:.0%}" if s.confidence is not None else "-")
+
+earlier = [f.report for f in sym_files if f.is_valid and f.report is not None]
+problems = all_warnings(rep, earlier, facts, rf.read_markdown() or "")
+if problems:
+    st.warning("**Read this file with care:**\n" + "\n".join(f"- {p}" for p in problems))
+if facts is not None:
+    show_facts(facts, rep)
 
 video = find_research_video(store.research_dir, rep.symbol, rep.research_date)
 if video is not None:
