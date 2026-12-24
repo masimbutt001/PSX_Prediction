@@ -197,12 +197,10 @@ class GroupEarnings:
         numbers = [(scope, eps) for day, scope, eps in rows if day == newest]
         alone = self._alone_total(symbol, year, quarter)
         if alone is not None:
-            # The words are sometimes wrong, so the number itself says whose accounts it is.
-            other = [(s, eps) for s, eps in numbers if not same(eps, alone)]
-            if len(other) < len(numbers):
-                others = [eps for s, eps in other if s != "company"]
-                if others:
-                    return others[0]
+            # The words are sometimes swapped, so the number itself says whose accounts it is.
+            others = [eps for _, eps in numbers if not same(eps, alone)]
+            if others and len(others) < len(numbers):
+                return others[0]
         named = [eps for s, eps in numbers if s == "group"]
         if named:
             return named[0]
