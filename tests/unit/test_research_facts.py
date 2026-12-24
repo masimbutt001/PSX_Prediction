@@ -3,6 +3,7 @@
 import datetime as dt
 import json
 import shutil
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -234,7 +235,9 @@ def test_ratio_states(key: str, value: float, limit: float, state: str) -> None:
 # ------------------------------------------------------------------ balance sheet and cash
 
 
-def test_accounts_come_from_the_newest_source(tmp_path: Path, report: ResearchReport) -> None:
+def test_accounts_come_from_the_newest_source(
+    tmp_path: Path, report: ResearchReport, facts: StockFacts
+) -> None:
     file = AccountsFile(
         symbol="OGDC",
         checked_on=TODAY,
@@ -242,6 +245,7 @@ def test_accounts_come_from_the_newest_source(tmp_path: Path, report: ResearchRe
             period_end=dt.date(2026, 9, 30),
             total_assets_pkr_bn=200.0,
             interest_bearing_debt_pkr_bn=30.0,
+            islamic_financing_pkr_bn=20.0,
             overdue_energy_receivables_pkr_bn=50.0,
         ),
         cash_flow=[
@@ -267,9 +271,17 @@ def test_accounts_come_from_the_newest_source(tmp_path: Path, report: ResearchRe
     extra = load_extra(tmp_path)
     assert list(extra) == ["OGDC"]
     money = company_accounts([report], extra["OGDC"])
-    assert money.debt_to_assets == 15.0 and money.overdue_share == 25.0
+    assert money.debt_to_assets == 25.0 and money.interest_share == 15.0
+    assert money.overdue_share == 25.0
+    one = file.balance_sheet.model_copy(update={"islamic_financing_pkr_bn": None})
+    assert money._replace(balance=one).debt_to_assets is None  # half of it would mislead
+    mixed = money._replace(balance=one.model_copy(update={"debt_split_known": False}))
+    assert mixed.debt_to_assets == 15.0 and mixed.interest_share is None
     assert money.cash_share == pytest.approx(0.7)
     assert [c.period for c in money.cash] == ["FY26", "FY25"]
+    stock = replace(facts, money=money)
+    assert stock.cash_for_profit == pytest.approx(0.7)
+    assert replace(stock, sector="Commercial Banks").cash_for_profit is None
     nothing = company_accounts([report])
     assert nothing.balance is None and nothing.debt_to_assets is None
     assert nothing.cash_share is None

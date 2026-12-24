@@ -163,16 +163,22 @@ def show_cash(f: StockFacts) -> None:
     if money is None or (money.balance is None and not money.cash):
         st.info("Not collected yet. New research files bring these numbers.")
         return
-    c = st.columns(3)
-    share = money.cash_share
+    c = st.columns(4)
+    share = f.cash_for_profit
     c[0].metric("Cash per rupee of profit", f"Rs {share:.2f}" if share is not None else "—")
-    debt, late = money.debt_to_assets, money.overdue_share
-    c[1].metric("Interest-bearing debt / assets", f"{debt:.1f}%" if debt is not None else "—")
-    c[2].metric("Overdue energy bills / assets", f"{late:.1f}%" if late is not None else "—")
+    for column, label, value in (
+        (c[1], "All debt / assets", money.debt_to_assets),
+        (c[2], "Interest-bearing part", money.interest_share),
+        (c[3], "Overdue energy bills / assets", money.overdue_share),
+    ):
+        column.metric(label, f"{value:.1f}%" if value is not None else "—")
     if money.cash:
         st.dataframe(cash_table(money), width="stretch", hide_index=True, placeholder="—")
     end = money.balance.period_end if money.balance else None
     st.caption("Billion rupees." + (f" Balance sheet of {end:%d %b %Y}." if end else ""))
+    if money.gaps:
+        with st.expander("What the accounts do not say"):
+            st.markdown("\n".join(f"- {gap}" for gap in money.gaps))
 
 
 def show_check(f: StockFacts, report: ResearchReport) -> None:
