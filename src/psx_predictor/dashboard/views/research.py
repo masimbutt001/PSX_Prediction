@@ -1,4 +1,4 @@
-"""Research: stock research files from data/research/ and how they feed predictions."""
+"""Research: stock research files from data/research/ beside the forecasts."""
 
 import json
 
@@ -39,12 +39,9 @@ video_keys = {v.key for v in all_videos}
 
 if not all_files:
     st.info(
-        f"No research files yet in `{store.research_dir}`. Ask for research on the "
-        "Requests page."
+        f"No research files yet in `{store.research_dir}`. Ask for research on the Requests page."
     )
-    st.page_link(
-        "views/requests.py", label="Request research", icon=":material/assignment_add:"
-    )
+    st.page_link("views/requests.py", label="Request research", icon=":material/assignment_add:")
     st.stop()
 
 # ---- Overview across all stocks ----
@@ -98,7 +95,7 @@ chosen_label = st.selectbox("Research date", date_labels, index=0)
 rf = sym_files[date_labels.index(chosen_label)]
 
 if not rf.is_valid or rf.report is None:
-    st.error(f"{rf.path.name} is invalid and is not used for predictions.")
+    st.error(f"{rf.path.name} is invalid and is not used.")
     for err in rf.errors:
         st.markdown(f"- {err}")
     md = rf.read_markdown()
@@ -149,23 +146,21 @@ if video is not None:
         st.warning(f"Could not play {video.video_path.name}: {exc}")
 else:
     st.caption("No video for this research yet. Ask for one on the Requests page.")
-    st.page_link(
-        "views/requests.py", label="Request a video", icon=":material/assignment_add:"
-    )
+    st.page_link("views/requests.py", label="Request a video", icon=":material/assignment_add:")
 
 if rec.rationale:
     st.markdown(f"> {rec.rationale}")
 if rep.key_takeaways:
     st.markdown("\n".join(f"- {t}" for t in rep.key_takeaways))
 
-# How this research reaches predictions
+# This research beside the forecast
 ctx = research_context_for_date([rep], pd.Timestamp.today().date())
 if ctx:
-    inline_help("How this research reaches predictions", "rs_weight")
+    inline_help("This research and the forecast", "rs_weight")
     st.info(
-        f"Weight in today's predictions: **{ctx['weight']:.2f}** "
-        f"(age {ctx['age_days']} days; influence halves every 30 days and stops after 120). "
-        "Predictions use the newest research dated on or before each session."
+        "The daily forecast does not use research; it is shown for comparison. "
+        f"Weight in the ranking above: **{ctx['weight']:.2f}** "
+        f"(age {ctx['age_days']} days; it halves every 30 days and is zero after 120)."
     )
 
 registry = PredictionRegistry(storage_paths=paths)

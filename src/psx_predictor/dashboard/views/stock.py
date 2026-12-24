@@ -664,11 +664,11 @@ with tab_news:
             )
         st.html("".join(rows))
 with tab_research:
-    inline_help("The research applied to the latest prediction.", "sd_research")
+    inline_help("The newest research when the latest forecast was made.", "sd_research")
     snap_r = data.parse_json(latest.get("research_json")) if latest else {}
     if not snap_r:
         st.caption(
-            f"No research applied to the latest {symbol} prediction. "
+            f"There was no research on {symbol} when the latest forecast was made. "
             "Add a research file from the Research page."
         )
     else:
