@@ -148,6 +148,8 @@ st.markdown(
     '- **Ask Claude:** say *"do my research requests"* in the project chat. Claude reads '
     "this queue on your laptop, runs the prompt and saves the files to `data/research/`.\n"
     "- **Or do it yourself:** copy the prompt into Antigravity with this folder open.\n"
+    "- **New on its own:** the daily run adds a request when a company publishes a result, when "
+    "research is older than 60 days, and when a stock has none.\n"
     "- A request is marked **Done** on its own once the research file (or video) appears."
 )
 

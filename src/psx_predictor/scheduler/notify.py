@@ -104,6 +104,24 @@ def event_line(paths: dict[str, Path], day: datetime.date) -> Optional[str]:
     return f"On this day: {named}." + (f" And {len(events) - 4} more." if len(events) > 4 else "")
 
 
+def research_line(paths: dict[str, Path]) -> Optional[str]:
+    """The stocks that wait for new research."""
+    from psx_predictor.research.requests import RequestQueue
+
+    waiting = sorted(
+        {
+            symbol
+            for request in RequestQueue(paths["root"] / "research").list()
+            if request.is_open and request.kind == "research"
+            for symbol in request.symbols
+        }
+    )
+    if not waiting:
+        return None
+    named = ", ".join(waiting[:6]) + (f" and {len(waiting) - 6} more" if len(waiting) > 6 else "")
+    return f'New research needed: {named}. Say "do my research requests" to Claude.'
+
+
 def build_alert(
     report: PipelineRunReport, paths: dict[str, Path], warnings: Optional[list[str]] = None
 ) -> Alert:
@@ -123,6 +141,13 @@ def build_alert(
                 lines.insert(1, event)
         except Exception as exc:
             logger.warning(f"Could not read the calendar for the alert: {exc}")
+
+    try:
+        research = research_line(paths)
+        if research:
+            lines.append(research)
+    except Exception as exc:
+        logger.warning(f"Could not read the research requests for the alert: {exc}")
 
     checks = [f"Check: {w}" for w in warnings or []]
     if failed:

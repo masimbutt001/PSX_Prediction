@@ -100,6 +100,7 @@ def _prices(n: int = 260) -> pd.DataFrame:
         "portfolio.py",
         "calendar.py",
         "paper.py",
+        "ranking.py",
     ],
 )
 def test_pages_with_data_render_their_help(

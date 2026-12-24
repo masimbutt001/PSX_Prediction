@@ -31,6 +31,7 @@ def build_pages() -> list["st.Page"]:
             default=True,
         ),
         st.Page(STOCK_PAGE, title="Stocks", icon=":material/candlestick_chart:"),
+        st.Page(str(PAGES_DIR / "ranking.py"), title="Ranking", icon=":material/leaderboard:"),
         st.Page(str(PAGES_DIR / "portfolio.py"), title="My portfolio", icon=":material/wallet:"),
         st.Page(str(PAGES_DIR / "calendar.py"), title="Calendar", icon=":material/event:"),
         st.Page(

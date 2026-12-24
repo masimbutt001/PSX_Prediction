@@ -67,7 +67,7 @@ def schedule_run_daily(
             help=(
                 "Run only this step (repeatable): update_prices, collect_news, update_macro, "
                 "build_features, generate_predictions, audit_predictions, "
-                "paper_trading, retrain_models "
+                "paper_trading, rank_stocks, retrain_models "
                 "(retrain_models also runs by itself on the Friday run each week)"
             ),
         ),

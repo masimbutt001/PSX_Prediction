@@ -48,7 +48,24 @@ class ResearchFile:
 
     def read_markdown(self) -> Optional[str]:
         md = self.markdown_path
-        return md.read_text(encoding="utf-8") if md.exists() else None
+        return readable(md.read_text(encoding="utf-8")) if md.exists() else None
+
+
+def readable(text: str) -> str:
+    """Repair text that was saved through the wrong character set, such as 'â€“' for a dash."""
+
+    def repaired(match: re.Match[str]) -> str:
+        try:
+            # Five bytes have no sign in Windows' character set and were kept as they are.
+            raw = b"".join(
+                bytes([ord(c)]) if 0x80 <= ord(c) <= 0x9F else c.encode("cp1252")
+                for c in match.group()
+            )
+            return raw.decode("utf-8")
+        except UnicodeError:
+            return match.group()
+
+    return re.sub(r"[âÃÂ][^\x00-\x7f]{1,2}", repaired, text)
 
 
 def _format_validation_error(exc: ValidationError) -> list[str]:

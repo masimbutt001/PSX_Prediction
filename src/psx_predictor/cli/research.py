@@ -145,6 +145,50 @@ def research_show(
     console.print(Panel("\n".join(lines), title="Latest research", box=box.ROUNDED))
 
 
+@research_app.command("rank")
+def research_rank() -> None:
+    """Rate all followed stocks against each other by fixed rules."""
+    from psx_predictor.news.calendar import PKT_TZ
+    from psx_predictor.research.facts import load_facts
+    from psx_predictor.research.ranking import rate
+
+    paths = ensure_directories(load_config().settings.data_dir)
+    ranked = rate(load_facts(paths, datetime.datetime.now(PKT_TZ).date()).values())
+    if ranked.empty:
+        console.print("[dim yellow]There are not enough company figures yet.[/dim yellow]")
+        return
+    names = ("Rank", "Stock", "Rating", "Score", "Value", "Quality", "Growth", "Momentum")
+    table = Table(title=f"Ranking on {ranked['date'].iloc[0]}", box=box.ROUNDED)
+    for col in (*names, "Price", "Fair value (low / middle / high)"):
+        table.add_column(col)
+    for r in ranked.astype(object).where(ranked.notna(), None).itertuples(index=False):
+        fair = " / ".join(_fmt_score(v, 0) for v in (r.low, r.middle, r.high))
+        scores = (_fmt_score(v, 0) for v in (r.score, r.value, r.quality, r.growth, r.momentum))
+        table.add_row(str(r.rank), r.symbol, r.rating, *scores, f"{r.price:,.2f}", fair)
+    console.print(table)
+    console.print("This puts facts in order. It is not a forecast.")
+
+
+@research_app.command("due")
+def research_due_list() -> None:
+    """List the stocks that need new research, and why."""
+    from psx_predictor.companies.notices import load_notices
+    from psx_predictor.news.calendar import PKT_TZ
+    from psx_predictor.research.due import research_due
+    from psx_predictor.research.facts import load_facts
+
+    config = load_config()
+    paths = ensure_directories(config.settings.data_dir)
+    today = datetime.datetime.now(PKT_TZ).date()
+    symbols = [s.symbol for s in config.get_enabled_stocks()]
+    files = _research_store().scan()
+    facts = load_facts(paths, today, symbols, files)
+    due = research_due(symbols, files, load_notices(paths), facts, today)
+    for item in due:
+        console.print(f"[bold]{item.symbol}[/bold] {item.reason}")
+    console.print(f"{len(due)} of {len(symbols)} stocks need new research.")
+
+
 @research_app.command("fix-links")
 def research_fix_links() -> None:
     """Look up the real pages behind temporary Google links in the sources."""
