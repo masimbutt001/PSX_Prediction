@@ -129,6 +129,18 @@ def research_show(
     console.print(Panel("\n".join(lines), title="Latest research", box=box.ROUNDED))
 
 
+@research_app.command("fix-links")
+def research_fix_links() -> None:
+    """Look up the real pages behind temporary Google links in the sources."""
+    from psx_predictor.research.links import resolve_links
+
+    done = resolve_links(_research_store().research_dir)
+    console.print(
+        f"{done.found} links now lead to the page itself, {done.gone} had already stopped "
+        f"working, {done.left} are left for the next run."
+    )
+
+
 def _request_queue() -> "RequestQueue":
     from psx_predictor.research.requests import RequestQueue
 

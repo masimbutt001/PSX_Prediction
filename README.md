@@ -339,6 +339,7 @@ report. `data/research/` is gitignored and stays on your machine.
 uv run psx research list                 # all research files with key scores
 uv run psx research validate             # schema check; exit code 1 if any file is invalid
 uv run psx research show --symbol OGDC   # latest research summary
+uv run psx research fix-links            # real pages behind temporary Google links in the sources
 ```
 
 Animated, narrated videos (broker research note style, natural voice) can be made from each report with

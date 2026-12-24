@@ -11,6 +11,7 @@ from loguru import logger
 from pydantic import ValidationError
 
 from psx_predictor.config.loader import load_config
+from psx_predictor.research.links import LINKS_FILE, is_temporary
 from psx_predictor.research.schemas import (
     EXPECTED_TOP_LEVEL_KEYS,
     OPTIONAL_TOP_LEVEL_KEYS,
@@ -18,6 +19,9 @@ from psx_predictor.research.schemas import (
     ResearchReport,
 )
 from psx_predictor.storage.paths import ensure_directories
+
+# JSON files in the research folder that are not research.
+OTHER_FILES = {LINKS_FILE}
 
 FILE_NAME_PATTERN = re.compile(r"^(?P<symbol>[A-Z0-9]+)_(?P<date>\d{4}-\d{2}-\d{2})$")
 
@@ -131,6 +135,12 @@ def validate_research_data(
         warnings.append(f"source_ids not found in sources: {', '.join(unknown)}")
     if not report.sources:
         warnings.append("No sources listed.")
+    temporary = sum(is_temporary(s.url) for s in report.sources)
+    if temporary:
+        warnings.append(
+            f"{temporary} of {len(report.sources)} sources are temporary Google links; "
+            "run `psx research fix-links`."
+        )
 
     return report, errors, warnings
 
@@ -197,7 +207,11 @@ class ResearchStore:
         if not self.research_dir.exists():
             return []
         pattern = f"{symbol.strip().upper()}_*.json" if symbol else "*.json"
-        files = [self.load_file(p) for p in sorted(self.research_dir.glob(pattern))]
+        files = [
+            self.load_file(p)
+            for p in sorted(self.research_dir.glob(pattern))
+            if p.name not in OTHER_FILES
+        ]
         if symbol:
             files = [f for f in files if f.symbol == symbol.strip().upper()]
         files.sort(
