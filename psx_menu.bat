@@ -49,6 +49,7 @@ set "choice="
 set /p "choice=  Type a number and press Enter: "
 if not defined choice goto menu
 set "choice=%choice:"=%"
+if not defined choice goto menu
 set "choice=%choice: =%"
 
 if "%choice%"=="0" exit /b 0
