@@ -44,9 +44,24 @@ class Accounts(NamedTuple):
 
     @property
     def debt_to_assets(self) -> Optional[float]:
-        """Interest-bearing debt in percent of the assets."""
+        """All borrowing, Islamic financing included, in percent of the assets."""
         b = self.balance
-        if b is None or b.interest_bearing_debt_pkr_bn is None or not b.total_assets_pkr_bn:
+        if b is None or not b.total_assets_pkr_bn:
+            return None
+        parts = (b.interest_bearing_debt_pkr_bn, b.islamic_financing_pkr_bn)
+        known = [x for x in parts if x is not None]
+        # With only one of the two on file the sum would look better than it is.
+        if not known or (len(known) == 1 and b.debt_split_known):
+            return None
+        return sum(known) / b.total_assets_pkr_bn * 100
+
+    @property
+    def interest_share(self) -> Optional[float]:
+        """Interest-bearing debt in percent of the assets, where the accounts split it."""
+        b = self.balance
+        if b is None or not b.total_assets_pkr_bn or not b.debt_split_known:
+            return None
+        if b.interest_bearing_debt_pkr_bn is None:
             return None
         return b.interest_bearing_debt_pkr_bn / b.total_assets_pkr_bn * 100
 

@@ -1173,8 +1173,9 @@ HELP: dict[str, HelpTopic] = {
 
         - **Cash per rupee of profit:** the cash that came in from the business, divided by the
           profit, over the years on file. Clearly below 1 for years is a warning sign.
-        - **Interest-bearing debt / assets:** how much of the company is paid for with
-          interest-bearing loans.
+        - **All debt / assets:** how much of the company is paid for with loans, Islamic
+          financing included. **Interest-bearing part** is the share that counts against the
+          Shariah limit. It stays empty when the accounts do not split the loans.
         - **Overdue energy bills / assets:** money that power and gas companies owe and have not
           paid on time, called circular debt. It counts as profit but cannot be spent.
         """,

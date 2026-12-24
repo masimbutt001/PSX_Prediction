@@ -51,7 +51,6 @@ def _change(now: Optional[float], before: Optional[float]) -> Optional[float]:
 def measures(f: StockFacts) -> dict[str, dict[str, Optional[float]]]:
     """The numbers behind each group; more is better in all of them."""
     earned = f.earned.eps if f.earned else None
-    money = f.money
     return {
         "value": {
             "earnings yield": earned / f.price if earned is not None else None,
@@ -61,7 +60,7 @@ def measures(f: StockFacts) -> dict[str, dict[str, Optional[float]]]:
         "quality": {
             "return on book value": f.return_on_book,
             "little debt": -f.debt if f.debt is not None else None,
-            "cash for profit": money.cash_share if money else None,
+            "cash for profit": f.cash_for_profit,
         },
         "growth": {
             "newest result": _change(f.newest.eps, f.newest.before) if f.newest else None,

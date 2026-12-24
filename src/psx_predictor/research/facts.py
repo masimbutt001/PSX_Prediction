@@ -110,6 +110,16 @@ class StockFacts:
         return earned.eps / self.book
 
     @property
+    def cash_for_profit(self) -> Optional[float]:
+        """Cash from the business for each rupee of profit, over the years on file.
+
+        Not for banks: their cash moves with the deposits of their customers.
+        """
+        if self.money is None or "bank" in self.sector.lower():
+            return None
+        return self.money.cash_share
+
+    @property
     def debt(self) -> Optional[float]:
         """Interest-bearing debt in percent of the assets, from the PSX list."""
         return next((r.value for r in self.shariah if r.key == "debt"), None)
