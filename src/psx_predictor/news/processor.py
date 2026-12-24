@@ -11,6 +11,7 @@ from loguru import logger
 from pydantic import BaseModel, Field
 
 from psx_predictor.companies.figures import load_figures
+from psx_predictor.companies.group import load_group
 from psx_predictor.companies.notices import load_notices
 from psx_predictor.companies.results import result_notes
 from psx_predictor.config.loader import load_config
@@ -167,9 +168,9 @@ class NewsNLPProcessor:
         if signals.empty:
             return signals, False
         today = datetime.datetime.now(PKT_TZ).date()
-        notes = result_notes(
-            load_figures(self.storage_paths), load_notices(self.storage_paths), today
-        )
+        figures = load_figures(self.storage_paths)
+        group = load_group(self.storage_paths, figures)
+        notes = result_notes(figures, load_notices(self.storage_paths), today, group)
         out = signals.copy()
         if "detail" not in out.columns:
             out["detail"] = ""

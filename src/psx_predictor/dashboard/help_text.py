@@ -108,9 +108,11 @@ HELP: dict[str, HelpTopic] = {
         year before. From three times as much on, it says how many times. When one of the two
         periods was a loss there is no fair percentage, so it says that in words.
 
-        **Company or group:** PSX usually lists the accounts of the company alone. For companies
-        that own others, such as HUBC, ENGROH and LUCK, the profit of the whole group can be very
-        different.
+        **Company or group:** a company that owns others, such as HUBC or LUCK, publishes two
+        results: one for itself and one for the whole group. The table uses the group where PSX
+        lists it, because shareholders own a part of the whole group. "—" means the group's
+        number of a year before is not known yet, so there is no fair comparison. The sales
+        column is always the company's own.
 
         **Careful:** the market often expects a result already. A good number does not mean that
         the price will rise, and this table is not used by the forecast.
@@ -615,8 +617,9 @@ HELP: dict[str, HelpTopic] = {
           PSX companies that year runs from July 2026 to June 2027.
         - **Part of the price** is the dividend divided by the share price just before it.
 
-        PSX usually lists the accounts of the company alone. For companies that own others, such
-        as HUBC, ENGROH and LUCK, the profit of the whole group can be very different.
+        The line at the top uses the whole group where the company owns others, such as HUBC or
+        LUCK. The table shows the company's own accounts, because PSX's company page lists only
+        those.
 
         A quarter gets its comparison once figures for the same quarter of the year before are
         saved, so older quarters can be empty.

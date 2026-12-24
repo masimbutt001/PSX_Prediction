@@ -83,6 +83,7 @@ with st.container(border=True):
                     f"{'Year' if kind == 'year' else 'Quarter'} to {end:%b %Y}"
                     for kind, end in zip(results["kind"], results["period_end"], strict=True)
                 ],
+                "Accounts": results["accounts"],
                 "EPS": results["eps"],
                 "Before": results["eps_before"],
                 "Change": results["change"],
@@ -97,11 +98,12 @@ with st.container(border=True):
             hide_index=True,
             width="stretch",
             row_height=36,
+            placeholder="—",
             column_config={
                 "Stock": st.column_config.TextColumn(width="small", pinned=True),
                 "EPS": st.column_config.NumberColumn("Earned per share (Rs)", format="%.2f"),
                 "Before": st.column_config.NumberColumn("A year before (Rs)", format="%.2f"),
-                "Sales": st.column_config.NumberColumn("Sales change", format="%+.0f%%"),
+                "Sales": st.column_config.NumberColumn("Company's own sales", format="%+.0f%%"),
             },
         )
 
