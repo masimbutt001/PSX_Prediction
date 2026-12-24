@@ -21,6 +21,7 @@ from psx_predictor.dashboard.components.ui import disclaimer, page_header
 from psx_predictor.dashboard.theme import style_figure
 from psx_predictor.predictions.registry import PredictionRegistry
 from psx_predictor.research.features import research_context_for_date
+from psx_predictor.research.links import lasting_url, link_note, load_links
 from psx_predictor.research.store import ResearchStore
 from psx_predictor.research.videos import find_research_video, list_research_videos
 
@@ -280,12 +281,14 @@ with tabs[5]:
         st.caption("No upcoming events listed.")
 
 with tabs[6]:
+    links = load_links(store.research_dir)
     for src in rep.sources:
-        title = src.title or src.url or src.id
-        link = f"[{title}]({src.url})" if src.url else title
-        st.markdown(
-            f"- **[{src.id}]** {link} · {src.publisher or ''} · {src.published_date or 'n.d.'}"
-        )
+        url = lasting_url(src.url, links)
+        title = src.title or url or src.id
+        link = f"[{title}]({url})" if url else title
+        parts = [link, src.publisher, str(src.published_date or "no date")]
+        parts.append(link_note(src.url, links))
+        st.markdown(f"- **[{src.id}]** " + " · ".join(x for x in parts if x))
     if rep.data_gaps:
         st.markdown("**Data gaps**")
         st.markdown("\n".join(f"- {g}" for g in rep.data_gaps))
