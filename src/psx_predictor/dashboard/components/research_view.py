@@ -6,6 +6,7 @@ from typing import Optional
 import pandas as pd
 import plotly.graph_objects as go
 
+from psx_predictor.companies.earnings import COMPANY, GROUP
 from psx_predictor.companies.shariah import Ratio
 from psx_predictor.research.accounts import Accounts
 from psx_predictor.research.checks import FITS, PeriodCheck
@@ -150,19 +151,37 @@ def create_score_history_chart(history: pd.DataFrame, symbol: str) -> go.Figure:
 def earnings_table(facts: StockFacts) -> pd.DataFrame:
     """Twelve months of earnings for the group and for the company alone, with the ratios."""
     rows = []
-    for name, earned in (("Group", facts.earned_group), ("Company alone", facts.earned_company)):
-        if earned is None:
+    usual = {GROUP: facts.earned_group, COMPANY: facts.earned_company}
+    for name, earned in facts.published.items():
+        without = usual[name]
+        if earned is None or without is None:
             continue
+        extra = {"Without one-time items": without.eps} if facts.one_time else {}
         rows.append(
             {
-                "Accounts": name,
+                "Accounts": "Group" if name == GROUP else "Company alone",
                 "Earnings per share": earned.eps,
-                "Price / earnings": facts.price / earned.eps if earned.eps > 0 else None,
+                **extra,
+                "Price / earnings": facts.price / without.eps if without.eps > 0 else None,
                 "Covers": f"{earned.kind.capitalize()} to {earned.end:%d %b %Y}",
                 "Source": "PSX and research" if earned.from_research else "PSX",
             }
         )
     return pd.DataFrame(rows)
+
+
+def one_time_lines(facts: StockFacts) -> list[str]:
+    """Each one-time item as a line of text, newest first."""
+    out = []
+    for item in reversed(facts.one_time):
+        whose = {"GROUP": ", group", "COMPANY": ", company alone"}.get(item.accounts or "", "")
+        url = item.source_url or ""
+        source = f" ([source]({url}))" if url.startswith("https://") else ""
+        out.append(
+            f"**Rs {item.eps_pkr:+,.2f} per share** in the quarter to "
+            f"{item.period_end:%d %b %Y}{whose}: {item.what}{source}"
+        )
+    return out
 
 
 def periods_table(checks: list[PeriodCheck]) -> pd.DataFrame:

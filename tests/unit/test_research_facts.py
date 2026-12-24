@@ -18,7 +18,13 @@ from psx_predictor.companies.events import payouts_file
 from psx_predictor.companies.figures import parse_figures, save_figures
 from psx_predictor.companies.shariah import Ratio, load_shariah
 from psx_predictor.config.loader import load_config
-from psx_predictor.research.accounts import AccountsFile, company_accounts, load_extra
+from psx_predictor.dashboard.components.research_view import earnings_table, one_time_lines
+from psx_predictor.research.accounts import (
+    AccountsFile,
+    company_accounts,
+    load_extra,
+    one_time_items,
+)
 from psx_predictor.research.checks import (
     all_warnings,
     check_periods,
@@ -34,7 +40,12 @@ from psx_predictor.research.facts import (
     today_shares,
 )
 from psx_predictor.research.requests import build_prompt, prompt_body
-from psx_predictor.research.schemas import BalanceSheet, CashFlow, ResearchReport
+from psx_predictor.research.schemas import (
+    BalanceSheet,
+    CashFlow,
+    OneTimeItem,
+    ResearchReport,
+)
 from psx_predictor.research.store import validate_research_data
 from psx_predictor.research.valuation import (
     CAPITAL,
@@ -109,6 +120,67 @@ def test_facts_of_a_stock(facts: StockFacts) -> None:
     text = official_numbers([facts])
     assert "### OGDC" in text and "company alone: Rs 61.04 (last four quarters" in text
     assert "group" not in text
+
+
+def _item(end: str, eps: float, what: str = "Old tax given back", **more: Any) -> OneTimeItem:
+    return OneTimeItem(period_end=dt.date.fromisoformat(end), eps_pkr=eps, what=what, **more)
+
+
+def test_one_time_items_are_left_out(paths: dict[str, Path], report: ResearchReport) -> None:
+    before = load_facts(paths, TODAY)["OGDC"]
+    gain = _item("2026-06-30", 11.8, source_url="https://example.com/a")
+    items = [gain, _item("2025-09-30", -2)]
+    file = AccountsFile(symbol="OGDC", checked_on=TODAY, one_time_items=items)
+    folder = paths["root"] / "research" / "accounts"
+    folder.mkdir()
+    (folder / "OGDC.json").write_text(file.model_dump_json())
+    f = load_facts(paths, TODAY)["OGDC"]
+    # The gain falls into the last four quarters, the loss of the quarter before them does not.
+    assert f.earned is not None and f.earned.eps == pytest.approx(61.04 - 11.8)
+    assert f.years == [52.23, 48.59, 39.50, pytest.approx(56.35 - 11.8 + 2)]
+    published = f.published[COMPANY]
+    assert published is not None and published.eps == pytest.approx(61.04)
+    assert f.books.company.total == before.books.company.total
+    assert f.fair is not None and before.fair is not None
+    assert f.fair.value.middle < before.fair.value.middle
+    # The newest quarter had none, but the loss a year before made its growth look better.
+    assert before.newest_change == (13.60, 8.91)
+    assert f.newest_change == (13.60, pytest.approx(10.91))
+
+    text = official_numbers([f])
+    assert "company alone: Rs 61.04" in text
+    assert "quarter to 2026-06-30: Rs +11.8 per share. Old tax given back" in text
+    row = earnings_table(f).iloc[0]
+    assert row["Earnings per share"] == 61.04
+    assert row["Without one-time items"] == pytest.approx(49.24)
+    assert row["Price / earnings"] == pytest.approx(280 / 49.24)
+    assert "Without one-time items" not in earnings_table(before)
+    lines = one_time_lines(f)
+    assert lines[0].startswith("**Rs +11.80 per share** in the quarter to 30 Jun 2026: Old tax")
+    assert "https://example.com/a" in lines[0] and "source" not in lines[1]
+    # A research file may give the published number or the one without these items.
+    for eps, warns in ((61.04, False), (49.24, False), (55.0, True)):
+        said = _changed(
+            report, fundamentals={"eps_ttm_pkr": eps, "latest_period_end": "2026-09-30"}
+        )
+        assert any("twelve months" in w for w in psx_warnings(said, f)) is warns
+
+
+def test_one_time_items_of_one_set_of_accounts(facts: StockFacts) -> None:
+    items = [("Group", dt.date(2026, 6, 30), 5.0), (None, dt.date(2024, 9, 30), 1.0)]
+    company = facts.books.without(items).company
+    assert company.total[(2026, 4)] == 56.35
+    assert company.total[(2025, 4)] == pytest.approx(39.50 - 1.0)
+
+
+def test_the_newest_file_decides_for_each_year(report: ResearchReport) -> None:
+    old, new = _item("2025-06-30", 3), _item("2026-03-31", 9, "Refund")
+    earlier = _changed(report, one_time_items=[old.model_dump(mode="json"), new.model_dump()])
+    # The same refund, dated by another quarter of that year, replaces the older entry.
+    again = _item("2026-06-30", 9.5, "Tax refund")
+    extra = AccountsFile(symbol="OGDC", checked_on=TODAY, one_time_items=[again])
+    assert one_time_items([earlier], extra, 6) == [old, again]
+    assert one_time_items([earlier], None, 6) == [old, new]
 
 
 def test_no_facts_without_prices_or_figures(tmp_path: Path) -> None:
@@ -379,4 +451,5 @@ def test_the_prompt_asks_for_every_field_of_the_schema() -> None:
     assert set(asked) == fields
     assert set(asked["balance_sheet"]) == set(BalanceSheet.model_fields)
     assert set(asked["cash_flow"][0]) == set(CashFlow.model_fields)
+    assert set(asked["one_time_items"][0]) == set(OneTimeItem.model_fields)
     assert asked["schema_version"] == "1.1"

@@ -1,7 +1,7 @@
-"""Balance sheets and cash flows, from the research files or from short extra files.
+"""Balance sheets, cash flows and one-time items, from the research files or short extra files.
 
-`data/research/accounts/<SYMBOL>.json` holds only these two parts for a company whose
-research file was written before they were asked for. Whichever is newer counts.
+`data/research/accounts/<SYMBOL>.json` holds only these parts for a company whose research
+file was written before they were asked for. Whichever is newer counts.
 """
 
 from __future__ import annotations
@@ -13,9 +13,11 @@ from typing import Iterable, NamedTuple, Optional
 from loguru import logger
 from pydantic import Field, ValidationError
 
+from psx_predictor.companies.results import financial_quarter
 from psx_predictor.research.schemas import (
     BalanceSheet,
     CashFlow,
+    OneTimeItem,
     ResearchReport,
     Source,
     _Section,
@@ -25,12 +27,13 @@ FOLDER = "accounts"
 
 
 class AccountsFile(_Section):
-    """One extra file with the balance sheet and the cash of the last years."""
+    """One extra file with the balance sheet, the cash and the one-time items."""
 
     symbol: str
     checked_on: dt.date
     balance_sheet: BalanceSheet = Field(default_factory=BalanceSheet)
     cash_flow: list[CashFlow] = Field(default_factory=list)
+    one_time_items: list[OneTimeItem] = Field(default_factory=list)
     data_gaps: list[str] = Field(default_factory=list)
     sources: list[Source] = Field(default_factory=list)
 
@@ -120,3 +123,24 @@ def company_accounts(
     )
     newest = sorted(cash, key=lambda y: y.period_end or dt.date.min, reverse=True)
     return Accounts(balance, newest, list(gaps))
+
+
+def one_time_items(
+    reports: Iterable[ResearchReport], extra: Optional[AccountsFile], year_end: int
+) -> list[OneTimeItem]:
+    """Gains and losses that will not come back, oldest first.
+
+    The items of a financial year come from one file only, the newest that lists any. Two files
+    can describe the same item in different words, and it must not be taken out twice.
+    """
+    files = [(r.research_date, r.one_time_items) for r in reports]
+    if extra is not None:
+        files.append((extra.checked_on, extra.one_time_items))
+    years: dict[int, list[OneTimeItem]] = {}
+    for _, items in sorted(files, key=lambda f: f[0], reverse=True):
+        found: dict[int, list[OneTimeItem]] = {}
+        for item in items:
+            found.setdefault(financial_quarter(item.period_end, year_end)[0], []).append(item)
+        for year, part in found.items():
+            years.setdefault(year, part)
+    return sorted((i for part in years.values() for i in part), key=lambda i: i.period_end)

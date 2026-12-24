@@ -79,6 +79,7 @@ not edit any source code, and do not run git commands.
 15. **Ratings are for all 30 stocks together.** Not every stock can be a BUY. Use HOLD when the price is close to the fair value and SELL when it is clearly above it.
 16. **Lasting links.** `url` is the address of the page itself, as the browser shows it after it has opened. Never save a link that starts with `https://vertexaisearch.cloud.google.com/` or another redirect; open it first and copy the final address.
 17. **Cash and debt.** Take `balance_sheet` and `cash_flow` from the newest published accounts and the last 2 to 3 full years. For energy companies look for overdue receivables (circular debt) in the notes to the accounts.
+18. **One-time items.** List in `one_time_items` every gain or loss of the last three full years and the quarters since then that will not come back and is at least 10% of that year's EPS after tax: tax of earlier years given back or charged late, sale of a plant or subsidiary, a big write-down, a settlement of old bills booked at once. Losses count as much as gains. Exchange losses, inventory gains, dividends of subsidiaries and better margins are not one-time. List them all again in every new file. `eps_pkr` and `eps_ttm_pkr` stay the published numbers, but work out the fair value without the one-time items. Use an empty list if there are none.
 
 ## Scoring rubric (fill `scores` consistently so scores can be compared over time)
 
@@ -206,6 +207,16 @@ means a JSON number or `null`. Lists may be empty `[]` but must be present.
       "dividends_paid_pkr_bn": "number|null (positive number)",
       "net_income_pkr_bn": "number|null",
       "source_ids": ["S1"]
+    }
+  ],
+
+  "one_time_items": [
+    {
+      "accounts": "GROUP|COMPANY|null (null: the same amount in both)",
+      "period_end": "YYYY-MM-DD (last day of the quarter in which it was booked)",
+      "eps_pkr": "number (rupees per share after tax, positive when it lifted the profit)",
+      "what": "string (one short sentence)",
+      "source_url": "string|null"
     }
   ],
 

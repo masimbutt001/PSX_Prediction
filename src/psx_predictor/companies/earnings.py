@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import datetime as dt
 import re
+from copy import deepcopy
 from dataclasses import dataclass, field
 from typing import Iterable, NamedTuple, Optional
 
@@ -88,6 +89,15 @@ class Earnings:
             self.borrowed.add((name, key))
             self.solve()
 
+    def leave_out(self, key: Key, eps: float) -> None:
+        """Take an amount that was booked in quarter `key` out of every period it is in."""
+        year, quarter = key
+        if key in self.single:
+            self.single[key] = round(self.single[key] - eps, 4)
+        for q in range(quarter, 5):
+            if (year, q) in self.total:
+                self.total[(year, q)] = round(self.total[(year, q)] - eps, 4)
+
     def newest(self) -> Optional[Key]:
         return max({*self.single, *self.total}, default=None)
 
@@ -164,6 +174,20 @@ class Books(NamedTuple):
     ends: dict[Key, dt.date]
     year_end: int
     research_accounts: Optional[str]  # which of the two the newest research file uses
+
+    def without(self, items: Iterable[tuple[Optional[str], dt.date, float]]) -> Books:
+        """The same accounts without some one-time gains (+) and losses (-).
+
+        Each item is (Group, Company or None for both, last day of its quarter, rupees per
+        share). The published numbers stay as they are in this object.
+        """
+        out = deepcopy(self)
+        for accounts, end, eps in items:
+            key = financial_quarter(end, self.year_end)
+            for name, book in ((GROUP, out.group), (COMPANY, out.company)):
+                if accounts in (None, name):
+                    book.leave_out(key, eps)
+        return out
 
     def chosen(self) -> tuple[str, Optional[LastYear]]:
         """The accounts that count for a shareholder, and what they earned in twelve months.
