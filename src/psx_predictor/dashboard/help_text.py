@@ -1011,6 +1011,8 @@ HELP: dict[str, HelpTopic] = {
         - **Growth:** the newest result and the last full year against the year before.
         - **Momentum:** how the price did over twelve months, without the newest month.
 
+        Known one-time gains and losses are left out of the earnings.
+
         **Rating:** **BUY** is one of the best 8 stocks that earns money and costs less than the
         middle fair value. **SELL** is one of the weakest 8 that loses money or costs more than
         it. Everything else is **HOLD**. **Research** is the rating of the newest research file.
@@ -1128,7 +1130,8 @@ HELP: dict[str, HelpTopic] = {
         - **Its own capital:** what the book value is worth when it earns more or less than
           investors ask for. They ask for the State Bank rate plus 6 percent.
 
-        **Low, middle and high** use weak, normal and strong earnings of the last years.
+        **Low, middle and high** use weak, normal and strong earnings of the last years, without
+        the one-time gains and losses that are listed under Numbers from PSX.
 
         **How to read it:** a price below the low value is cheap by these rules, a price above
         the high value is expensive. A wide range means that the earnings swing a lot, and then
@@ -1140,12 +1143,17 @@ HELP: dict[str, HelpTopic] = {
         """
         **What it is:** the earnings of the last twelve months as PSX published them.
 
+        **Without one-time items** leaves out gains and losses that will not come back, such as
+        tax of earlier years given back or a plant that was sold. It is shown where the
+        research found one of at least a tenth of a year's earnings. The price / earnings, the
+        fair value and the ranking use this number.
+
         **Two sets of accounts:** a company with subsidiaries publishes two results. **Group**
         counts the company and its subsidiaries, which is what a shareholder owns. **Company
         alone** leaves the subsidiaries out. The two can be far apart, so never compare a group
         number with a company number.
 
-        **Price / earnings** is the price divided by the yearly earnings per share. **Return on
+        **Price / earnings** is the price divided by those yearly earnings per share. **Return on
         book value** is the yearly earnings for each rupee of the shareholders' own money.
         **Dividend yield** counts the dividends of the last twelve months.
         """,

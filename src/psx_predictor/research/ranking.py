@@ -63,7 +63,7 @@ def measures(f: StockFacts) -> dict[str, dict[str, Optional[float]]]:
             "cash for profit": f.cash_for_profit,
         },
         "growth": {
-            "newest result": _change(f.newest.eps, f.newest.before) if f.newest else None,
+            "newest result": _change(*f.newest_change) if f.newest_change else None,
             "last full year": _change(*f.years[:-3:-1]) if len(f.years) > 1 else None,
         },
         "momentum": {"twelve months": f.momentum},

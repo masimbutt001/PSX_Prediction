@@ -18,6 +18,7 @@ from psx_predictor.dashboard.components.research_view import (
     earnings_table,
     fair_value_table,
     files_table,
+    one_time_lines,
     overview_table,
     periods_table,
     score_history,
@@ -123,6 +124,11 @@ def show_official(f: StockFacts) -> None:
         hide_index=True,
         placeholder="—",
     )
+    if f.one_time:
+        st.markdown(
+            "**One-time items, left out of the fair value and the ranking**\n\n"
+            + "\n".join(f"- {line}" for line in one_time_lines(f))
+        )
     c = st.columns(4)
     c[0].metric("Price / book value", f"{f.price_to_book:.2f}" if f.price_to_book else "—")
     c[1].metric("Return on book value", f"{f.return_on_book:.0%}" if f.return_on_book else "—")

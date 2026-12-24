@@ -145,8 +145,9 @@ def psx_warnings(report: ResearchReport, facts: StockFacts) -> list[str]:
         )
     elif report.fundamentals.eps_ttm_pkr is not None:
         yearly = report.fundamentals.eps_ttm_pkr
-        known = [e.eps for e in (facts.earned_group, facts.earned_company) if e is not None]
-        if known and not any(same(yearly, eps, 0.02) for eps in known):
+        known = [e.eps for e in facts.published.values() if e is not None]
+        usual = [e.eps for e in (facts.earned_group, facts.earned_company) if e is not None]
+        if known and not any(same(yearly, eps, 0.02) for eps in known + usual):
             out.append(
                 f"Earnings of the last twelve months are given as Rs {yearly:g}, but PSX adds "
                 "up to " + " or ".join(f"Rs {eps:g}" for eps in known) + "."

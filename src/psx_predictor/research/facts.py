@@ -3,6 +3,10 @@
 Earnings come from PSX (company page and results list), prices and dividends from the saved
 tables, the Shariah ratios from the PSX notice. Only the book value and the cash come from the
 research files, because PSX does not list them. Fair value and ranking build on this.
+
+Gains and losses that will not come back, such as tax of earlier years given back, say nothing
+about the next years. Where a file lists them, all earnings here are without them; `published`
+and `books` keep the numbers of PSX.
 """
 
 from __future__ import annotations
@@ -29,6 +33,7 @@ from psx_predictor.companies.notices import load_notices
 from psx_predictor.companies.results import (
     Period,
     Reading,
+    financial_quarter,
     period_end,
     read_result,
     year_end_month,
@@ -37,8 +42,13 @@ from psx_predictor.companies.shariah import Ratio, load_shariah
 from psx_predictor.config.loader import load_config
 from psx_predictor.processing.known_actions import ACTIONS_FILENAME
 from psx_predictor.quant.risk import adjusted_closes
-from psx_predictor.research.accounts import Accounts, company_accounts, load_extra
-from psx_predictor.research.schemas import ResearchReport
+from psx_predictor.research.accounts import (
+    Accounts,
+    company_accounts,
+    load_extra,
+    one_time_items,
+)
+from psx_predictor.research.schemas import OneTimeItem, ResearchReport
 from psx_predictor.research.store import ResearchFile, ResearchStore
 from psx_predictor.research.valuation import (
     FairValue,
@@ -55,13 +65,14 @@ YEAR_SESSIONS, MONTH_SESSIONS = 250, 21
 # Below this share of the group's earnings the company's own accounts say little about the
 # price: a holding company, for example, shows only the dividends it received.
 SMALLEST_OWN_SHARE = 0.2
+_WHOSE = {"GROUP": GROUP, "COMPANY": COMPANY}
 # A payout in both lists can differ by some days, because Yahoo's ex-dates are not exact.
 SAME_PAYOUT_DAYS = 12
 
 
 @dataclass(frozen=True)
 class StockFacts:
-    """What is known about one stock today."""
+    """What is known about one stock today. Earnings are without the one-time items."""
 
     symbol: str
     name: str
@@ -83,9 +94,35 @@ class StockFacts:
     research_date: Optional[dt.date]
     shariah: list[Ratio] = field(default_factory=list)
     money: Optional[Accounts] = None
+    one_time: list[OneTimeItem] = field(default_factory=list)
     momentum: Optional[float] = None  # return over twelve months without the newest one
     own_multiple: Optional[Range] = None
     fair: Optional[FairValue] = None
+
+    @property
+    def published(self) -> dict[str, Optional[LastYear]]:
+        """Twelve months of earnings as PSX lists them, one-time items included."""
+        books = self.books
+        return {
+            GROUP: books.group.last_year(books.ends),
+            COMPANY: books.company.last_year(books.ends),
+        }
+
+    @property
+    def newest_change(self) -> Optional[tuple[float, Optional[float]]]:
+        """Earnings of the newest result and of the year before, without one-time items."""
+        if self.newest is None or self.newest_period is None:
+            return None
+        period, usual = self.newest_period, [self.newest.eps, self.newest.before]
+        for item in self.one_time:
+            year, quarter = financial_quarter(item.period_end, self.books.year_end)
+            back = period.fiscal_year - year
+            value = usual[back] if back in (0, 1) else None
+            if value is None or not (period.kind == "year" or quarter == period.quarter):
+                continue
+            if _WHOSE.get(item.accounts or "") in (None, self.newest.accounts):
+                usual[back] = value - item.eps_pkr
+        return float(usual[0] or 0.0), usual[1]
 
     @property
     def price_to_earnings(self) -> Optional[float]:
@@ -258,12 +295,18 @@ def load_facts(
         books = read_books(
             symbol, figures, group, year_end, map(research_entries, newest_first), splits
         )
-        accounts, earned = books.chosen()
-        yearly = {books.ends[k]: eps for k, eps in books.company.total.items() if k[1] == 4}
+        accounts, _ = books.chosen()
+        more = extra.get(symbol)
+        one_time = one_time_items(newest_first, more, year_end)
+        usual = books.without(
+            (_WHOSE.get(i.accounts or ""), i.period_end, i.eps_pkr) for i in one_time
+        )
+        alone, whole = usual.company.last_year(usual.ends), usual.group.last_year(usual.ends)
+        yearly = {usual.ends[k]: eps for k, eps in usual.company.total.items() if k[1] == 4}
         reading, period = _newest(figures, symbol, year_end, group)
         stock = config.get_stock(symbol)
         report = newest_first[0] if newest_first else None
-        said = {"GROUP": GROUP, "COMPANY": COMPANY}.get((report.accounts or "") if report else "")
+        said = _WHOSE.get((report.accounts or "") if report else "")
         out[symbol] = StockFacts(
             symbol=symbol,
             name=stock.name if stock else symbol,
@@ -271,10 +314,10 @@ def load_facts(
             price=float(closes.iloc[-1]),
             price_day=closes.index[-1],
             accounts=accounts,
-            earned=earned,
-            earned_company=books.company.last_year(books.ends),
-            earned_group=books.group.last_year(books.ends),
-            years=_full_years(books, accounts),
+            earned=whole if accounts == GROUP else alone,
+            earned_company=alone,
+            earned_group=whole,
+            years=_full_years(usual, accounts),
             company_years=yearly,
             books=books,
             newest=reading,
@@ -284,7 +327,8 @@ def load_facts(
             book_accounts=books.research_accounts or said,
             research_date=report.research_date if report else None,
             shariah=screen.ratios.get(symbol, []),
-            money=company_accounts(newest_first, extra.get(symbol)),
+            money=company_accounts(newest_first, more),
+            one_time=one_time,
             momentum=momentum(adjusted_closes(saved.assign(symbol=symbol))),
             own_multiple=own_multiples(
                 closes, {pd.Timestamp(end): eps for end, eps in yearly.items()}
@@ -331,8 +375,8 @@ def official_numbers(facts: Iterable[StockFacts]) -> str:
     for f in facts:
         lines.append(f"### {f.symbol}")
         for name, earned in (
-            ("group", f.earned_group),
-            ("company alone", f.earned_company),
+            ("group", f.published[GROUP]),
+            ("company alone", f.published[COMPANY]),
         ):
             if earned is not None:
                 lines.append(
@@ -343,6 +387,12 @@ def official_numbers(facts: Iterable[StockFacts]) -> str:
             lines.append(
                 f"- Newest result: period to {f.newest_period.end}, Rs {f.newest.eps:g} per "
                 f"share ({f.newest.accounts.lower()})"
+            )
+        for item in f.one_time:
+            whose = f" ({item.accounts.lower()} accounts)" if item.accounts else ""
+            lines.append(
+                f"- One-time item known so far, quarter to {item.period_end}: "
+                f"Rs {item.eps_pkr:+g} per share{whose}. {item.what}".rstrip()
             )
         lines.append(f"- Dividends that went ex in the last 12 months: Rs {f.dividends:g}")
         ratios = ", ".join(f"{r.name.lower()} {r.value:g}%" for r in f.shariah)

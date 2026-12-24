@@ -138,6 +138,16 @@ class CashFlow(_Section):
     source_ids: list[str] = Field(default_factory=list)
 
 
+class OneTimeItem(_Section):
+    """A gain or a loss that will not come back, in rupees per share after tax."""
+
+    accounts: Optional[Accounts] = None  # None: the same in both sets of accounts
+    period_end: datetime.date  # last day of the quarter in which it was booked
+    eps_pkr: float  # positive when it lifted the profit
+    what: str = ""
+    source_url: Optional[str] = None
+
+
 class DividendEntry(_Section):
     period: str
     type: Literal["INTERIM", "FINAL", "SPECIAL", "BONUS", "RIGHT"]
@@ -358,6 +368,7 @@ class ResearchReport(BaseModel):
     fundamentals: Fundamentals = Field(default_factory=Fundamentals)
     balance_sheet: BalanceSheet = Field(default_factory=BalanceSheet)
     cash_flow: list[CashFlow] = Field(default_factory=list)
+    one_time_items: list[OneTimeItem] = Field(default_factory=list)
     earnings: list[EarningsEntry] = Field(default_factory=list)
     dividends: Dividends = Field(default_factory=Dividends)
     upcoming_events: list[UpcomingEvent] = Field(default_factory=list)
@@ -384,5 +395,5 @@ class ResearchReport(BaseModel):
 EXPECTED_TOP_LEVEL_KEYS: frozenset[str] = frozenset(ResearchReport.model_fields.keys())
 # Keys added after files were already being written; their absence is not worth a warning.
 OPTIONAL_TOP_LEVEL_KEYS: frozenset[str] = frozenset(
-    {"video_brief", "accounts", "balance_sheet", "cash_flow"}
+    {"video_brief", "accounts", "balance_sheet", "cash_flow", "one_time_items"}
 )
