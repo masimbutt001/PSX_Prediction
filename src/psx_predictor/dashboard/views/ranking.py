@@ -57,6 +57,7 @@ def show_ranking() -> None:
             "Middle": table["middle"],
             "High": table["high"],
             "Gap": (table["middle"].astype(float) / table["price"] - 1) * 100,
+            "Note": table["weak"].map({True: "Earnings swing a lot", False: ""}),
         }
     )
     st.dataframe(

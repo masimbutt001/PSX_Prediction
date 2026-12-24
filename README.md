@@ -361,7 +361,8 @@ The Research page puts official numbers beside each file:
 
 **Ranking.** The Ranking page rates all followed stocks against each other by fixed rules: value,
 quality, growth and momentum count the same. BUY is one of the best eight that earns money and
-costs less than its middle fair value, SELL one of the weakest eight that does not. A simpler version
+costs less than its middle fair value, SELL one of the weakest eight that does not. Where earnings
+swing a lot, as at refineries, the price must be outside the whole fair value range. A simpler version
 (earnings yield, yearly growth, momentum) was tested on 2023 to 2026 prices of 25 stocks and showed
 no advantage: over the next three months the best six did 1.7 points worse than the weakest six,
 which is within chance. So it puts facts in order and is not a

@@ -1015,6 +1015,10 @@ HELP: dict[str, HelpTopic] = {
         middle fair value. **SELL** is one of the weakest 8 that loses money or costs more than
         it. Everything else is **HOLD**. **Research** is the rating of the newest research file.
 
+        **Earnings swing a lot:** for these stocks, such as refineries, one very good or very bad
+        year moves the fair value too much. They get a BUY only below the low fair value and a
+        SELL only above the high one.
+
         **How far to trust it:** a simpler version of the rules (earnings for the price, yearly
         growth and momentum) was tested on 2023 to 2026 prices of 25 stocks, and the best ones
         did no better than the weakest ones. Use it to see strong and weak points

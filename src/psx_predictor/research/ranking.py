@@ -2,9 +2,10 @@
 
 Four groups count the same: value, quality, growth and momentum. In each group a stock gets
 its place among the followed stocks (0 is the weakest, 100 the best), and the average of the
-four groups gives the rank. The weights were set before looking at results and are not tuned:
-a test of a simpler version (earnings yield, yearly growth, momentum) on 2023 to 2026 showed
-no advantage for the best stocks, so this is an order by facts and not a forecast. `track.py` follows how the ratings do from now on.
+four groups gives the rank. The weights were set before looking at results and are not tuned.
+A test of a simpler version (earnings yield, yearly growth, momentum) on 2023 to 2026 showed
+no advantage for the best stocks, so this is an order by facts and not a forecast. `track.py`
+follows how the ratings do from now on.
 """
 
 from __future__ import annotations
@@ -36,6 +37,7 @@ SAVED = [
     "low",
     "middle",
     "high",
+    "weak",
     "accounts",
 ]
 
@@ -69,6 +71,20 @@ def measures(f: StockFacts) -> dict[str, dict[str, Optional[float]]]:
     }
 
 
+def _priced(f: StockFacts) -> str:
+    """Whether the price is 'low' or 'high' against the fair value, or '' when unclear.
+
+    The middle decides, except where the earnings swing so much that the fair value says
+    little: there the price must be outside the whole range.
+    """
+    if f.fair is None:
+        return ""
+    low, middle, high = f.fair.value
+    if f.fair.is_weak:
+        return "low" if f.price < low else "high" if f.price > high else ""
+    return "low" if f.price < middle else "high"
+
+
 def rate(facts: Iterable[StockFacts]) -> pd.DataFrame:
     """Rank, group scores and rating of every stock with enough numbers, best first."""
     stocks = {f.symbol: f for f in facts}
@@ -98,12 +114,10 @@ def rate(facts: Iterable[StockFacts]) -> pd.DataFrame:
     ratings = []
     for symbol, rank in table["rank"].items():
         f = stocks[str(symbol)]
-        middle = f.fair.value.middle if f.fair else None
-        earns = f.earned is not None and f.earned.eps > 0
-        cheap = middle is not None and f.price < middle
-        if rank <= edge and earns and cheap:
+        loses = f.earned is not None and f.earned.eps <= 0
+        if rank <= edge and not loses and _priced(f) == "low":
             ratings.append(BUY)
-        elif rank > len(table) - edge and not (earns and cheap):
+        elif rank > len(table) - edge and (loses or _priced(f) == "high"):
             ratings.append(SELL)
         else:
             ratings.append(HOLD)
@@ -115,6 +129,7 @@ def rate(facts: Iterable[StockFacts]) -> pd.DataFrame:
             round(getattr(f.fair.value, level), 2) if (f := stocks[str(s)]).fair else None
             for s in table.index
         ]
+    table["weak"] = [bool((f := stocks[str(s)]).fair and f.fair.is_weak) for s in table.index]
     day = max(f.price_day for f in stocks.values())
     table = table.reset_index(names="symbol").assign(date=day.isoformat())
     return table[SAVED]

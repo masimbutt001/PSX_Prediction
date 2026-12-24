@@ -77,7 +77,7 @@ def _stock(i: int, eps: Optional[float] = None, middle: float = 200.0, **more: A
         research_date=None,
         shariah=[Ratio("debt", 20.0 - i, 33.0)],
         momentum=i / 100,
-        fair=FairValue(Range(middle / 2, middle, middle * 2), {}, Range(1, 1, 1)),
+        fair=FairValue(Range(middle * 0.7, middle, middle * 1.4), {}, Range(1, 1, 1)),
     )
     return replace(facts, **more)
 
@@ -92,7 +92,7 @@ def test_the_best_get_a_buy_and_the_weakest_a_sell() -> None:
     assert table["rating"].tolist() == [BUY] * 3 + [HOLD] * 6 + [SELL] * 3
     top = table.iloc[0]
     assert (top["score"], top["value"], top["momentum"]) == (100.0, 100.0, 100.0)
-    assert (top["low"], top["middle"], top["high"]) == (100.0, 200.0, 400.0)
+    assert (top["low"], top["middle"], top["high"]) == (140.0, 200.0, 280.0)
     assert set(table["date"]) == {"2026-12-23"}
 
 
@@ -106,6 +106,21 @@ def test_a_buy_must_earn_money_and_cost_less_than_it_is_worth() -> None:
     # The weakest stocks earn money and are cheap, so they are no SELL.
     assert table.loc["S00", "rating"] == HOLD
     assert table.loc["S09", "rating"] == BUY
+
+
+def test_swinging_earnings_need_a_price_outside_the_range() -> None:
+    def fair(low: float, high: float) -> FairValue:
+        return FairValue(Range(low, 120.0, high), {}, Range(1, 1, 1))
+
+    wide, cheap = fair(60.0, 400.0), fair(110.0, 400.0)
+    assert wide.is_weak and cheap.is_weak
+    stocks = [_stock(i) for i in range(12)]
+    stocks[11], stocks[10] = _stock(11, fair=wide), _stock(10, fair=cheap)
+    stocks[0] = _stock(0, fair=wide)
+    stocks[1] = _stock(1, fair=FairValue(Range(5.0, 40.0, 90.0), {}, Range(1, 1, 1)))
+    table = rate(stocks).set_index("symbol")
+    assert table.loc[["S11", "S10", "S00", "S01"], "rating"].tolist() == [HOLD, BUY, HOLD, SELL]
+    assert table["weak"].sum() == 4
 
 
 def test_missing_numbers_do_not_count_against_a_stock() -> None:
@@ -311,7 +326,7 @@ def test_commands(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     stocks = {f"S{i:02d}": _stock(i) for i in range(12)}
     monkeypatch.setattr("psx_predictor.research.facts.load_facts", lambda *a, **k: stocks)
     res = CliRunner().invoke(app, ["research", "rank"], env={"COLUMNS": "200"})
-    assert res.exit_code == 0 and "S11" in res.output and "100 / 200 / 400" in res.output
+    assert res.exit_code == 0 and "S11" in res.output and "140 / 200 / 280" in res.output
 
 
 def test_wrongly_saved_signs_are_repaired() -> None:
