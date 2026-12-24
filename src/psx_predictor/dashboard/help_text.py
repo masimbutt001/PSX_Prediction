@@ -996,6 +996,57 @@ HELP: dict[str, HelpTopic] = {
         the ones that also beat buy-and-hold in the later period.
         """,
     ),
+    # ---------------------------------------------------------------- ranking
+    "rk_table": _t(
+        "Today's ranking",
+        """
+        **What it is:** every followed stock compared with the others by the same fixed rules.
+        Nobody's opinion is in it, and not every stock can be a BUY.
+
+        **The four groups count the same.** In each one a stock gets its place among all stocks,
+        from 0 for the weakest to 100 for the best:
+        - **Value:** earnings, book value and dividends for each rupee of the price.
+        - **Quality:** return on book value, little interest-bearing debt, and profit that
+          arrives as cash where that is known.
+        - **Growth:** the newest result and the last full year against the year before.
+        - **Momentum:** how the price did over twelve months, without the newest month.
+
+        **Rating:** **BUY** is one of the best 8 stocks that earns money and costs less than the
+        middle fair value. **SELL** is one of the weakest 8 that loses money or costs more than
+        it. Everything else is **HOLD**. **Research** is the rating of the newest research file.
+
+        **How far to trust it:** a simpler version of the rules (earnings for the price, yearly
+        growth and momentum) was tested on 2023 to 2026 prices of 25 stocks, and the best ones
+        did no better than the weakest ones. Use it to see strong and weak points
+        of a stock, not as a promise.
+        """,
+    ),
+    "rk_track": _t(
+        "How earlier ratings did",
+        """
+        **What it is:** each BUY, HOLD and SELL of the research files and of our own ranking,
+        compared with the KSE-100 after one, three and six months.
+
+        **How it is counted:** from the first close after the rating, with dividends on both
+        sides. The same rating repeated within four weeks is not counted again. Of our own
+        ranking the first one of each month counts, and saved ratings are never changed.
+
+        **How to read it:** plus 2 means that the stocks did 2 points better than the KSE-100. A
+        good BUY is above zero and a good SELL is below it. With fewer than 30 finished ratings
+        the result is mostly luck.
+        """,
+    ),
+    "rk_shariah": _t(
+        "Close to a Shariah limit",
+        """
+        **What it is:** followed stocks with a ratio close to a limit of the Shariah index, or
+        past one that PSX allows as an exception.
+
+        **Why it matters:** PSX checks the ratios twice a year. A stock that goes over a limit
+        can leave the index, and then funds that follow the index sell it. The Research page
+        shows all ratios of a stock.
+        """,
+    ),
     # ---------------------------------------------------------------- research
     "rs_overview": _t(
         "Latest research across stocks",

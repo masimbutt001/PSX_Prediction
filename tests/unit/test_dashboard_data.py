@@ -197,6 +197,7 @@ def test_navigation_pages_exist() -> None:
         "portfolio.py",
         "calendar.py",
         "paper.py",
+        "ranking.py",
     }
     assert files <= {p.name for p in VIEWS_DIR.glob("*.py")}
     assert len(build_pages()) == len(files)
@@ -214,6 +215,7 @@ APP_FILE = VIEWS_DIR.parent / "app.py"
         "calendar.py",
         "performance.py",
         "paper.py",
+        "ranking.py",
         "research.py",
         "requests.py",
         "pipeline.py",

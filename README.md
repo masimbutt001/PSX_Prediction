@@ -137,7 +137,8 @@ On macOS the equivalent is `bash scripts/install_laptop_schedule_macos.sh` (laun
 | 5 | `generate_predictions` | Forecasts the next session of every stock and saves the ten-day ranking. |
 | 6 | `audit_predictions` | Checks earlier forecasts against the real closes. |
 | 7 | `paper_trading` | Notes what every paper account wants to hold at the next open. |
-| 8 | `retrain_models` | Once a week: trains the shared model again and saves it. |
+| 8 | `rank_stocks` | Saves the ranking of all followed stocks, and asks for new research where a result came out, where research is older than 60 days or where there is none. |
+| 9 | `retrain_models` | Once a week: trains the shared model again and saves it. |
 
 A run stops at the first failed step unless you pass `--continue-on-error`. Every run is added to
 `data/pipeline.log` (one JSON line each).
@@ -309,6 +310,8 @@ src/psx_predictor/dashboard/
 │                          prediction history, risk (Monte Carlo cone, VaR, volatility
 │                          gauge, expected move around results), results and
 │                          dividends, news and research tabs
+├── views/ranking.py    -> All followed stocks rated by the same rules, how earlier ratings did
+│                          against the KSE-100, stocks close to a Shariah limit
 ├── views/portfolio.py  -> My portfolio: the shares you own, profit, dividends, risk, forecasts
 │                          (saved only in data/portfolio/ on this computer)
 ├── views/calendar.py   -> Coming dividends and meetings, newest results against a year before,
@@ -339,6 +342,8 @@ report. `data/research/` is gitignored and stays on your machine.
 uv run psx research list                 # all research files with key scores
 uv run psx research validate             # schema and PSX check; exit code 1 if a file is invalid
 uv run psx research show --symbol OGDC   # latest research summary
+uv run psx research rank                 # all followed stocks by the same rules, with fair values
+uv run psx research due                  # which stocks need new research, and why
 uv run psx research fix-links            # real pages behind temporary Google links in the sources
 ```
 
@@ -354,6 +359,16 @@ The Research page puts official numbers beside each file:
 - **Cash and debt:** cash earned per rupee of profit, debt and overdue energy bills, from the
   research file or from `data/research/accounts/<SYMBOL>.json`.
 
+**Ranking.** The Ranking page rates all followed stocks against each other by fixed rules: value,
+quality, growth and momentum count the same. BUY is one of the best eight that earns money and
+costs less than its middle fair value, SELL one of the weakest eight that does not. A simpler version
+(earnings yield, yearly growth, momentum) was tested on 2023 to 2026 prices of 25 stocks and showed
+no advantage: over the next three months the best six did 1.7 points worse than the weakest six,
+which is within chance. So it puts facts in order and is not a
+forecast. The daily run saves each ranking in `data/processed/companies/ratings.parquet` and never
+changes it, and the page follows these ratings and those of the research files against the KSE-100
+after one, three and six months.
+
 Animated, narrated videos (broker research note style, natural voice) can be made from each report with
 [`docs/research/antigravity_video_prompt.md`](docs/research/antigravity_video_prompt.md). They are
 saved to `data/research/videos/` (also gitignored), with an `index.json` listing every video.
@@ -364,6 +379,10 @@ The dashboard's **Requests** page queues a deep research or research video reque
 stocks. Each request is saved to `data/research/requests/<id>.json` with the filled-in prompt next
 to it (`<id>.prompt.md`), ready to run in Antigravity or to hand to Claude. A request closes on its
 own once the research file (or a video newer than the request) appears.
+
+The daily run adds a research request on its own when a company publishes a result, when the newest
+research is older than 60 days, and when a stock has none. A request you cancel is not made again
+for the same reason.
 
 ```bash
 uv run psx research requests                   # open requests (--all for done and cancelled)

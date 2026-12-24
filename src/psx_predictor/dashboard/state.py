@@ -148,6 +148,23 @@ def stock_facts() -> "dict[str, StockFacts]":
     return load_facts(get_paths(), today())
 
 
+def stock_ranking() -> pd.DataFrame:
+    """Rank, scores and rating of every followed stock today, best first."""
+    from psx_predictor.research.ranking import rate
+
+    return rate(stock_facts().values())
+
+
+@st.cache_data(ttl=CACHE_TTL_SECONDS, show_spinner=False)
+def rating_track() -> pd.DataFrame:
+    """Every rating so far with its lead over the KSE-100."""
+    from psx_predictor.research.store import ResearchStore
+    from psx_predictor.research.track import load_track
+
+    paths = get_paths()
+    return load_track(paths, ResearchStore(research_dir=paths["root"] / "research").scan())
+
+
 @st.cache_data(ttl=CACHE_TTL_SECONDS, show_spinner=False)
 def snapshot() -> pd.DataFrame:
     return data.universe_snapshot(get_config(), get_paths(), predictions(), research_stances())

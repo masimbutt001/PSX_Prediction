@@ -18,6 +18,7 @@ class DailyPipelineStep(str, Enum):
     GENERATE_PREDICTIONS = "generate_predictions"
     AUDIT_PREDICTIONS = "audit_predictions"
     PAPER_TRADING = "paper_trading"
+    RANK_STOCKS = "rank_stocks"
     RETRAIN_MODELS = "retrain_models"  # weekly: runs only when retrain_due() says so
 
 
@@ -30,6 +31,7 @@ STEP_LABELS: dict[str, str] = {
     "generate_predictions": "Predictions",
     "audit_predictions": "Audit of past predictions",
     "paper_trading": "Paper trading",
+    "rank_stocks": "Ranking and research requests",
     "retrain_models": "Weekly model training",
 }
 

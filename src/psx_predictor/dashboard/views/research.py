@@ -131,7 +131,7 @@ def show_official(f: StockFacts) -> None:
     name = "the whole group" if f.accounts == "Group" else "the company alone"
     note = f" {f.newest.note.text}" if f.newest else ""
     st.caption(
-        f"The fair value uses the earnings of {name}. The book value comes from the "
+        f"Fair value and ranking use the earnings of {name}. The book value comes from the "
         f"newest research file.{note}"
     )
 

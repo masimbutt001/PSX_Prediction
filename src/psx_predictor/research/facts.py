@@ -36,6 +36,7 @@ from psx_predictor.companies.results import (
 from psx_predictor.companies.shariah import Ratio, load_shariah
 from psx_predictor.config.loader import load_config
 from psx_predictor.processing.known_actions import ACTIONS_FILENAME
+from psx_predictor.quant.risk import adjusted_closes
 from psx_predictor.research.accounts import Accounts, company_accounts, load_extra
 from psx_predictor.research.schemas import ResearchReport
 from psx_predictor.research.store import ResearchFile, ResearchStore
@@ -50,6 +51,7 @@ from psx_predictor.research.valuation import (
 from psx_predictor.storage.parquet_io import read_parquet
 
 YEAR_DAYS = 365
+YEAR_SESSIONS, MONTH_SESSIONS = 250, 21
 # Below this share of the group's earnings the company's own accounts say little about the
 # price: a holding company, for example, shows only the dividends it received.
 SMALLEST_OWN_SHARE = 0.2
@@ -81,6 +83,7 @@ class StockFacts:
     research_date: Optional[dt.date]
     shariah: list[Ratio] = field(default_factory=list)
     money: Optional[Accounts] = None
+    momentum: Optional[float] = None  # return over twelve months without the newest one
     own_multiple: Optional[Range] = None
     fair: Optional[FairValue] = None
 
@@ -125,6 +128,16 @@ def today_shares(prices: pd.DataFrame) -> tuple[pd.Series, pd.DataFrame]:
     closes = pd.Series(p["close"].to_numpy(float) / later.to_numpy(), index=list(days))
     splits = pd.DataFrame({"date": list(days), "ratio": ratio})
     return closes, splits[splits["ratio"] != 1.0].reset_index(drop=True)
+
+
+def momentum(adjusted: pd.Series) -> Optional[float]:
+    """Return with dividends over twelve months, leaving out the newest month.
+
+    The newest month is left out because it often turns round.
+    """
+    if len(adjusted) <= YEAR_SESSIONS:
+        return None
+    return float(adjusted.iloc[-1 - MONTH_SESSIONS] / adjusted.iloc[-1 - YEAR_SESSIONS] - 1.0)
 
 
 def dividends_paid(paths: dict[str, Path], since: dt.date, today: dt.date) -> dict[str, float]:
@@ -226,7 +239,8 @@ def load_facts(
         year_end = year_end_month(notices[notices["symbol"] == symbol]["title"], own, today)
         if not price_file.exists() or own.empty or year_end is None:
             continue
-        closes, splits = today_shares(read_parquet(price_file))
+        saved = read_parquet(price_file)
+        closes, splits = today_shares(saved)
         closes = closes[closes > 0]
         if closes.empty:
             continue
@@ -261,6 +275,7 @@ def load_facts(
             research_date=report.research_date if report else None,
             shariah=screen.ratios.get(symbol, []),
             money=company_accounts(newest_first, extra.get(symbol)),
+            momentum=momentum(adjusted_closes(saved.assign(symbol=symbol))),
             own_multiple=own_multiples(
                 closes, {pd.Timestamp(end): eps for end, eps in yearly.items()}
             ),

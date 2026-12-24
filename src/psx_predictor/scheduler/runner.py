@@ -103,6 +103,8 @@ class DailyPipelineRunner:
                 msg = self._step_audit_predictions(dry_run=dry_run)
             elif step == DailyPipelineStep.PAPER_TRADING:
                 msg = self._step_paper_trading(dry_run=dry_run)
+            elif step == DailyPipelineStep.RANK_STOCKS:
+                msg = self._step_rank_stocks(dry_run=dry_run)
             elif step == DailyPipelineStep.RETRAIN_MODELS:
                 msg = self._step_retrain_models(dry_run=dry_run)
             else:
@@ -421,6 +423,46 @@ class DailyPipelineRunner:
             traded = int((done.result.trades["session"] == newest).sum())
         return f"{done.note} {traded} paper trades filled in the last session"
 
+    def _step_rank_stocks(self, dry_run: bool) -> str:
+        """Step 8: Save today's ranking and ask for research where it is missing or old."""
+        if dry_run:
+            return "[DRY-RUN] Simulated ranking"
+        if self._target_symbols is not None:
+            return "The ranking needs all followed stocks, so this run left it as it was"
+
+        from psx_predictor.research.due import refresh_requests
+        from psx_predictor.research.facts import load_facts
+        from psx_predictor.research.ranking import changes_since, load_ratings, rate, save_ratings
+        from psx_predictor.research.store import ResearchStore
+
+        symbols = [s.symbol for s in self.config.get_enabled_stocks()]
+        today = self._local_today()
+        files = ResearchStore(research_dir=self.paths["root"] / "research").scan()
+        facts = load_facts(self.paths, today, symbols, files)
+        table = rate(facts.values())
+        if table.empty:
+            parts = ["Too few company figures for a ranking"]
+        else:
+            counts = table["rating"].value_counts()
+            parts = [
+                f"Ranked {len(table)} stocks: "
+                + ", ".join(f"{int(counts.get(r, 0))} {r}" for r in ("BUY", "HOLD", "SELL"))
+            ]
+            if save_ratings(self.paths, table):
+                moved = changes_since(load_ratings(self.paths))
+                if len(moved):
+                    parts.append(
+                        "changed: "
+                        + ", ".join(
+                            f"{r.symbol} {r.before} to {r.now}"
+                            for r in moved.itertuples(index=False)
+                        )
+                    )
+        made = refresh_requests(self.paths, symbols, files, facts, today)
+        if made:
+            parts.append("asked for new research on " + ", ".join(d.symbol for d in made))
+        return "; ".join(parts)
+
     def _extra_price_symbols(self, symbols: list[str]) -> list[str]:
         """Stocks outside the followed list whose prices are still needed: the user's own
         shares and what the paper accounts hold."""
@@ -533,6 +575,7 @@ class DailyPipelineRunner:
             DailyPipelineStep.GENERATE_PREDICTIONS,
             DailyPipelineStep.AUDIT_PREDICTIONS,
             DailyPipelineStep.PAPER_TRADING,
+            DailyPipelineStep.RANK_STOCKS,
         ]
         partial = False
         if only_steps:
