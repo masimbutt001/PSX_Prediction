@@ -6,6 +6,10 @@ from typing import Optional
 import pandas as pd
 import plotly.graph_objects as go
 
+from psx_predictor.companies.shariah import Ratio
+from psx_predictor.research.accounts import Accounts
+from psx_predictor.research.checks import FITS, PeriodCheck
+from psx_predictor.research.facts import StockFacts
 from psx_predictor.research.features import recency_weight
 from psx_predictor.research.store import ResearchFile
 
@@ -141,3 +145,79 @@ def create_score_history_chart(history: pd.DataFrame, symbol: str) -> go.Figure:
         legend={"orientation": "h", "y": -0.25},
     )
     return fig
+
+
+def earnings_table(facts: StockFacts) -> pd.DataFrame:
+    """Twelve months of earnings for the group and for the company alone, with the ratios."""
+    rows = []
+    for name, earned in (("Group", facts.earned_group), ("Company alone", facts.earned_company)):
+        if earned is None:
+            continue
+        rows.append(
+            {
+                "Accounts": name,
+                "Earnings per share": earned.eps,
+                "Price / earnings": facts.price / earned.eps if earned.eps > 0 else None,
+                "Covers": f"{earned.kind.capitalize()} to {earned.end:%d %b %Y}",
+                "Source": "PSX and research" if earned.from_research else "PSX",
+            }
+        )
+    return pd.DataFrame(rows)
+
+
+def periods_table(checks: list[PeriodCheck]) -> pd.DataFrame:
+    """The earnings per share of a research file beside both numbers of PSX."""
+    return pd.DataFrame(
+        [
+            {
+                "Period": c.period,
+                "Research": c.research,
+                "PSX group": c.group,
+                "PSX company alone": c.company,
+                "The research number is": FITS[c.fits],
+            }
+            for c in checks
+        ]
+    )
+
+
+def fair_value_table(facts: StockFacts) -> pd.DataFrame:
+    """Each way to a fair value and their average, in rupees per share."""
+    if facts.fair is None:
+        return pd.DataFrame()
+    ways = {**facts.fair.ways, "Average": facts.fair.value}
+    return pd.DataFrame(
+        [{"Way": k, "Low": v.low, "Middle": v.middle, "High": v.high} for k, v in ways.items()]
+    )
+
+
+def shariah_table(ratios: list[Ratio]) -> pd.DataFrame:
+    """The screening ratios with their limits."""
+    states = {"fine": "Fine", "near": "Close to the limit", "over": "Past the limit"}
+    return pd.DataFrame(
+        [
+            {
+                "Ratio": r.name,
+                "Percent": r.value,
+                "Limit": f"{'at least' if r.is_minimum else 'below'} {r.limit:g}",
+                "State": states[r.state],
+            }
+            for r in ratios
+        ]
+    )
+
+
+def cash_table(money: Accounts) -> pd.DataFrame:
+    """Cash from the business beside the profit, newest year first."""
+    return pd.DataFrame(
+        [
+            {
+                "Period": c.period or str(c.period_end or "?"),
+                "Profit": c.net_income_pkr_bn,
+                "Cash from the business": c.operating_cash_flow_pkr_bn,
+                "Spent on plants and equipment": c.capital_expenditure_pkr_bn,
+                "Dividends paid": c.dividends_paid_pkr_bn,
+            }
+            for c in money.cash
+        ]
+    )

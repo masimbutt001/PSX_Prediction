@@ -1060,6 +1060,83 @@ HELP: dict[str, HelpTopic] = {
         signal, **disagrees**, or is neutral.
         """,
     ),
+    "rs_fair": _t(
+        "Fair value from our own calculation",
+        """
+        **What it is:** what a share may be worth, worked out the same way for every stock. No
+        broker target prices are used.
+
+        **Three ways, then their average:**
+        - **Its own usual price:** what buyers paid for one rupee of its yearly earnings on a
+          normal day of the last two years.
+        - **The other stocks:** what the followed stocks cost today for one rupee of earnings.
+        - **Its own capital:** what the book value is worth when it earns more or less than
+          investors ask for. They ask for the State Bank rate plus 6 percent.
+
+        **Low, middle and high** use weak, normal and strong earnings of the last years.
+
+        **How to read it:** a price below the low value is cheap by these rules, a price above
+        the high value is expensive. A wide range means that the earnings swing a lot, and then
+        the middle value says little. It is not a forecast of the price.
+        """,
+    ),
+    "rs_official": _t(
+        "Numbers from PSX",
+        """
+        **What it is:** the earnings of the last twelve months as PSX published them.
+
+        **Two sets of accounts:** a company with subsidiaries publishes two results. **Group**
+        counts the company and its subsidiaries, which is what a shareholder owns. **Company
+        alone** leaves the subsidiaries out. The two can be far apart, so never compare a group
+        number with a company number.
+
+        **Price / earnings** is the price divided by the yearly earnings per share. **Return on
+        book value** is the yearly earnings for each rupee of the shareholders' own money.
+        **Dividend yield** counts the dividends of the last twelve months.
+        """,
+    ),
+    "rs_shariah": _t(
+        "Shariah screening",
+        """
+        **What it is:** the ratios that decide whether a company may stay in the Shariah index.
+        PSX and Meezan Bank check them twice a year, around the end of May and November.
+
+        **The limits:** interest-bearing debt and forbidden investments must each stay below 33
+        percent of the assets, and forbidden income below 5 percent of the income. At least 25
+        percent of the assets must be real things such as plants and stock, called illiquid
+        assets. The debt limit was 37 percent before September 2026.
+
+        **Close to the limit** means that a small change could push the company out of the
+        index. **Past the limit** can still be allowed when PSX makes an exception, and then
+        the reason is shown.
+        """,
+    ),
+    "rs_cash": _t(
+        "Cash and debt",
+        """
+        **What it is:** whether the profit really arrives as money.
+
+        - **Cash per rupee of profit:** the cash that came in from the business, divided by the
+          profit, over the years on file. Clearly below 1 for years is a warning sign.
+        - **Interest-bearing debt / assets:** how much of the company is paid for with
+          interest-bearing loans.
+        - **Overdue energy bills / assets:** money that power and gas companies owe and have not
+          paid on time, called circular debt. It counts as profit but cannot be spent.
+        """,
+    ),
+    "rs_check": _t(
+        "This research file against PSX",
+        """
+        **What it is:** each earnings-per-share number of this research file beside the two
+        numbers that PSX published, so you can see which accounts the research used.
+
+        - **Group** or **Company alone:** the number matches that one.
+        - **Probably the group:** it is not the company alone, and PSX no longer lists the
+          group for that period.
+        - **Fits neither:** the number is likely wrong. Do not rely on it.
+        - **PSX has no number:** the period is too old or not listed.
+        """,
+    ),
     "rs_details": _t(
         "Research details",
         """

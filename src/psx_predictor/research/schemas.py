@@ -1,4 +1,4 @@
-"""Pydantic schema for stock research JSON files (schema version 1.0).
+"""Pydantic schema for stock research JSON files (schema version 1.1).
 
 The layout is defined in docs/research/antigravity_research_prompt.md. Files live in
 data/research/<SYMBOL>_<YYYY-MM-DD>.json next to a human-readable .md report.
@@ -10,12 +10,15 @@ from typing import Any, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-RESEARCH_SCHEMA_VERSION = "1.0"
+RESEARCH_SCHEMA_VERSION = "1.1"
+# 1.1 added `accounts`, `balance_sheet` and `cash_flow`; older files stay valid.
+READABLE_SCHEMA_VERSIONS = frozenset({"1.0", RESEARCH_SCHEMA_VERSION})
 
 Sentiment = Optional[float]
 Stance = Literal["STRONG_BUY", "BUY", "HOLD", "SELL", "STRONG_SELL"]
 Horizon = Literal["SHORT", "MEDIUM", "LONG"]
 Level = Literal["LOW", "MEDIUM", "HIGH"]
+Accounts = Literal["GROUP", "COMPANY"]
 Impact = Literal["POSITIVE", "NEGATIVE", "NEUTRAL", "UNCERTAIN"]
 
 STANCE_VALUES: dict[str, float] = {
@@ -100,6 +103,38 @@ class EarningsEntry(_Section):
     eps_pkr: Optional[float] = None
     eps_yoy_pct: Optional[float] = None
     vs_expectation: Literal["BEAT", "INLINE", "MISS", "UNKNOWN"] = "UNKNOWN"
+    source_ids: list[str] = Field(default_factory=list)
+
+
+class BalanceSheet(_Section):
+    """The newest published balance sheet, in billion rupees."""
+
+    accounts: Optional[Accounts] = None
+    period_end: Optional[datetime.date] = None
+    total_assets_pkr_bn: Optional[float] = None
+    total_equity_pkr_bn: Optional[float] = None
+    current_assets_pkr_bn: Optional[float] = None
+    current_liabilities_pkr_bn: Optional[float] = None
+    cash_and_short_term_investments_pkr_bn: Optional[float] = None
+    interest_bearing_debt_pkr_bn: Optional[float] = None
+    islamic_financing_pkr_bn: Optional[float] = None
+    debt_split_known: bool = True  # False: all borrowing stands in interest_bearing_debt
+    non_compliant_investments_pkr_bn: Optional[float] = None
+    trade_receivables_pkr_bn: Optional[float] = None
+    overdue_energy_receivables_pkr_bn: Optional[float] = None  # circular debt
+    source_ids: list[str] = Field(default_factory=list)
+
+
+class CashFlow(_Section):
+    """Cash of one financial year, in billion rupees."""
+
+    accounts: Optional[Accounts] = None
+    period: str = ""
+    period_end: Optional[datetime.date] = None
+    operating_cash_flow_pkr_bn: Optional[float] = None
+    capital_expenditure_pkr_bn: Optional[float] = None  # a positive number
+    dividends_paid_pkr_bn: Optional[float] = None
+    net_income_pkr_bn: Optional[float] = None
     source_ids: list[str] = Field(default_factory=list)
 
 
@@ -319,7 +354,10 @@ class ResearchReport(BaseModel):
     price_context: PriceContext = Field(default_factory=PriceContext)
     scores: Scores
     recommendation: Recommendation = Field(default_factory=Recommendation)
+    accounts: Optional[Accounts] = None  # whose accounts fundamentals and earnings use
     fundamentals: Fundamentals = Field(default_factory=Fundamentals)
+    balance_sheet: BalanceSheet = Field(default_factory=BalanceSheet)
+    cash_flow: list[CashFlow] = Field(default_factory=list)
     earnings: list[EarningsEntry] = Field(default_factory=list)
     dividends: Dividends = Field(default_factory=Dividends)
     upcoming_events: list[UpcomingEvent] = Field(default_factory=list)
@@ -345,4 +383,6 @@ class ResearchReport(BaseModel):
 
 EXPECTED_TOP_LEVEL_KEYS: frozenset[str] = frozenset(ResearchReport.model_fields.keys())
 # Keys added after files were already being written; their absence is not worth a warning.
-OPTIONAL_TOP_LEVEL_KEYS: frozenset[str] = frozenset({"video_brief"})
+OPTIONAL_TOP_LEVEL_KEYS: frozenset[str] = frozenset(
+    {"video_brief", "accounts", "balance_sheet", "cash_flow"}
+)

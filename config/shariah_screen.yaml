@@ -1,0 +1,60 @@
+# Shariah screening ratios of the followed companies, as published by PSX.
+#
+# Meezan Bank checks every company twice a year for the PSX-KMI All Share Islamic Index, and
+# PSX publishes the ratios with the notice "Re-composition of PSX-KMI All Share Islamic
+# Index" (Annexure B). The KMI-30 is chosen from that list. Since September 2026 the limit
+# for interest-bearing debt is 33% of the assets (37% before).
+#
+# HOW TO UPDATE
+#   A new notice comes around the end of May and November. Copy the ratios of the followed
+#   companies from its Annexure B, and change the dates and the source. The dashboard warns
+#   when the list is older than seven months.
+
+notice: "PSX/N-1483"
+published: "2026-11-30"
+in_force: "2026-12-01"
+accounts_to: "2026-06-30"
+source: "https://dps.psx.com.pk/download/attachment/290397-1.pdf"
+
+# Percent. Debt, investments and income must stay below the limit, illiquid assets at or above.
+limits: {debt: 33.0, investments: 33.0, income: 5.0, illiquid: 25.0}
+
+companies:
+  AIRLINK: {debt: 28.88, investments: 4.41, income: 0.33, illiquid: 53.46}
+  ATRL: {debt: 0.00, investments: 20.53, income: 1.47, illiquid: 52.11}
+  CNERGY: {debt: 6.42, investments: 0.00, income: 0.01, illiquid: 89.94}
+  DGKC: {debt: 5.60, investments: 26.32, income: 3.62, illiquid: 70.96}
+  EFERT: {debt: 5.62, investments: 0.83, income: 0.96, illiquid: 79.30}
+  ENGROH: {debt: 13.73, investments: 11.29, income: 1.28, illiquid: 68.42}
+  FATIMA: {debt: 4.33, investments: 4.37, income: 0.69, illiquid: 73.57}
+  FCCL: {debt: 14.61, investments: 0.98, income: 0.33, illiquid: 91.40}
+  FFC: {debt: 4.40, investments: 32.32, income: 4.63, illiquid: 60.30}
+  FFL: {debt: 1.21, investments: 2.79, income: 0.69, illiquid: 63.26}
+  GHNI: {debt: 0.01, investments: 0.23, income: 0.00, illiquid: 80.80}
+  HUBC: {debt: 17.76, investments: 43.27, income: 7.79, illiquid: 37.78}
+  LUCK: {debt: 11.02, investments: 0.43, income: 0.01, illiquid: 85.14}
+  MARI: {debt: 3.03, investments: 6.02, income: 2.79, illiquid: 64.80}
+  MEBL: {illiquid: 89.07}
+  MLCF: {debt: 3.11, investments: 2.30, income: 0.63, illiquid: 91.31}
+  MTL: {debt: 15.30, investments: 0.17, income: 0.16, illiquid: 63.65}
+  NCPL: {debt: 6.25, investments: 5.08, income: 4.02, illiquid: 73.58}
+  NML: {debt: 18.73, investments: 7.80, income: 4.87, illiquid: 76.15}
+  NRL: {debt: 20.97, investments: 0.57, income: 0.03, illiquid: 71.26}
+  OGDC: {debt: 0.11, investments: 15.28, income: 4.04, illiquid: 34.88}
+  PAEL: {debt: 17.28, investments: 0.10, income: 0.07, illiquid: 60.48}
+  PIBTL: {debt: 6.67, investments: 0.00, income: 4.11, illiquid: 68.02}
+  PPL: {debt: 0.16, investments: 9.69, income: 3.56, illiquid: 27.71}
+  PRL: {debt: 10.83, investments: 4.12, income: 0.20, illiquid: 52.27}
+  PSO: {debt: 27.90, investments: 3.76, income: 0.35, illiquid: 34.18}
+  SAZEW: {debt: 0.00, investments: 0.00, income: 0.00, illiquid: 79.92}
+  SEARL: {debt: 3.90, investments: 0.00, income: 0.00, illiquid: 56.89}
+  SNGP: {debt: 11.60, investments: 0.00, income: 0.89, illiquid: 22.69}
+  SYS: {debt: 6.14, investments: 4.96, income: 0.03, illiquid: 35.54}
+
+# Why PSX counts a company as compliant although a ratio is past its limit (page 9 of the
+# notice), and other remarks that matter for reading a ratio.
+remarks:
+  HUBC: "Investments and income are above the limits because of circular debt. PSX makes an exception for both."
+  SNGP: "Illiquid assets are below the minimum. PSX relaxes this rule under AAOIFI Shariah standard 59."
+  FFC: "The income ratio leaves out the non-compliant income of Thar Energy Limited."
+  MEBL: "For Islamic banks PSX checks only the illiquid assets and the net liquid assets per share."

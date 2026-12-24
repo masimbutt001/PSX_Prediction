@@ -6,6 +6,7 @@ import streamlit as st
 from psx_predictor.dashboard import state
 from psx_predictor.dashboard.components.help import helped, inline_help, section_title
 from psx_predictor.dashboard.components.ui import page_header
+from psx_predictor.research.facts import official_numbers
 from psx_predictor.research.requests import (
     VIDEO_LANGUAGES,
     RequestError,
@@ -38,6 +39,11 @@ researched = {f.symbol for f in store.scan() if f.is_valid}
 allowed = state.commands_allowed()
 
 FLASH_KEY = "_rq_flash"
+
+
+def _numbers(stocks: list[str]) -> str:
+    facts = state.stock_facts()
+    return official_numbers(facts[s] for s in stocks if s in facts)
 
 
 def _show_prompt(req: ResearchRequest, where: str) -> None:
@@ -117,8 +123,9 @@ with st.container(border=True):
                 }
                 todo = [s for s in also_research if s not in open_research]
                 if todo:
-                    made.append(queue.add("research", todo, note))
-            made.append(queue.add(kind, picked, note, options))
+                    made.append(queue.add("research", todo, note, numbers=_numbers(todo)))
+            numbers = _numbers(picked) if kind == "research" else ""
+            made.append(queue.add(kind, picked, note, options, numbers))
         except RequestError as exc:
             st.error(str(exc))
         if made:

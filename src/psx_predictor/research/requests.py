@@ -133,8 +133,12 @@ def build_prompt(
     note: str = "",
     options: Optional[dict[str, Any]] = None,
     docs_dir: Path = DOCS_DIR,
+    numbers: str = "",
 ) -> str:
-    """The ready-to-run prompt for a request, from the templates in docs/research/."""
+    """The ready-to-run prompt for a request, from the templates in docs/research/.
+
+    `numbers` are the official figures of the stocks (`facts.official_numbers`).
+    """
     opts = options or {}
     body = prompt_body(kind, docs_dir)
     syms = ", ".join(symbols)
@@ -144,6 +148,11 @@ def build_prompt(
         body = _set_line(body, "FORCE", "true" if opts.get("force") else "false")
         language = str(opts.get("language") or "English")
         body = _set_line(body, "LANGUAGE", language)
+    if kind == "research" and numbers:
+        body += (
+            "\n\n## Official numbers\n\nFrom PSX, collected by the app. Your numbers must "
+            "agree with these (rule 11).\n\n" + numbers
+        )
     if note.strip():
         body += (
             "\n\n## Extra instructions from the requester\n\n"
@@ -186,6 +195,7 @@ class RequestQueue:
         symbols: list[str] | str,
         note: str = "",
         options: Optional[dict[str, Any]] = None,
+        numbers: str = "",
     ) -> ResearchRequest:
         """Queue a request and write its prompt. One open request per kind and stock."""
         if kind not in KINDS:
@@ -220,7 +230,7 @@ class RequestQueue:
             options=opts,
             updated_at=now.isoformat(),
         )
-        prompt = build_prompt(kind, syms, note, opts, self.docs_dir)
+        prompt = build_prompt(kind, syms, note, opts, self.docs_dir, numbers)
         self._save(req)
         self.prompt_path(req.id).write_text(prompt, encoding="utf-8")
         return req

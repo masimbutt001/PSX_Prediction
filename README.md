@@ -332,15 +332,27 @@ src/psx_predictor/dashboard/
 Research is written by an AI agent, not by this app. Paste the prompt in
 [`docs/research/antigravity_research_prompt.md`](docs/research/antigravity_research_prompt.md)
 into Google Antigravity with this folder open. For each stock it writes
-`data/research/<SYMBOL>_<YYYY-MM-DD>.json` (strict schema, version 1.0) and a matching `.md`
+`data/research/<SYMBOL>_<YYYY-MM-DD>.json` (strict schema, version 1.1) and a matching `.md`
 report. `data/research/` is gitignored and stays on your machine.
 
 ```bash
 uv run psx research list                 # all research files with key scores
-uv run psx research validate             # schema check; exit code 1 if any file is invalid
+uv run psx research validate             # schema and PSX check; exit code 1 if a file is invalid
 uv run psx research show --symbol OGDC   # latest research summary
 uv run psx research fix-links            # real pages behind temporary Google links in the sources
 ```
+
+The Research page puts official numbers beside each file:
+- **Numbers from PSX:** earnings of the last twelve months for the group and for the company alone,
+  dividends and yield. A research number is labelled with the accounts it fits, and `validate`
+  warns when it fits neither, when P/E or upside do not add up, or when a fair value was copied
+  from the file before.
+- **Fair value:** low, middle and high from the program's own calculation (its own usual price, the
+  other followed stocks, and its book value against the SBP rate). Broker targets are not used.
+- **Shariah:** the screening ratios of the newest PSX notice against their limits, kept in
+  `config/shariah_screen.yaml`. The dashboard warns when that list is older than seven months.
+- **Cash and debt:** cash earned per rupee of profit, debt and overdue energy bills, from the
+  research file or from `data/research/accounts/<SYMBOL>.json`.
 
 Animated, narrated videos (broker research note style, natural voice) can be made from each report with
 [`docs/research/antigravity_video_prompt.md`](docs/research/antigravity_video_prompt.md). They are
@@ -417,6 +429,7 @@ PSX_Prediction/
 │   ├── settings.yaml       # Folders, time zone, notification
 │   ├── stocks.yaml         # The followed stocks (KMI-30)
 │   ├── macro_rates.yaml    # SBP policy rate decisions and CPI releases
+│   ├── shariah_screen.yaml # Shariah screening ratios from the newest PSX notice
 │   ├── market_holidays.yaml
 │   └── corporate_actions.yaml
 ├── data/                   # Your data, never committed

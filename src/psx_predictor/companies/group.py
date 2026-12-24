@@ -23,7 +23,7 @@ import pandas as pd
 from bs4 import BeautifulSoup
 
 from psx_predictor.companies.figures import number
-from psx_predictor.companies.results import Period, period_end
+from psx_predictor.companies.results import Period, financial_quarter, period_end
 from psx_predictor.config.loader import load_config
 from psx_predictor.storage.parquet_io import read_parquet, write_parquet_atomic
 
@@ -207,6 +207,18 @@ class GroupEarnings:
         plain = [eps for s, eps in numbers if s == ""]
         only = len(plain) == len(numbers) == 1
         return plain[0] if only and alone is not None and not same(plain[0], alone) else None
+
+    def totals(self, symbol: str, year_end: int) -> dict[tuple[int, int], float]:
+        """Group earnings since the start of the year by (financial year, quarter)."""
+        out: dict[tuple[int, int], float] = {}
+        for name in self._names.get(symbol, set()):
+            for end_text in self._announced.get(name, pd.DataFrame(columns=COLUMNS))["period_end"]:
+                end = dt.date.fromisoformat(str(end_text))
+                year, quarter = financial_quarter(end, year_end)
+                total = self._group_total(symbol, year, quarter, year_end)
+                if total is not None:
+                    out[(year, quarter)] = total
+        return out
 
     def _group(self, symbol: str, period: Period, year_end: int) -> Optional[float]:
         year, quarter = period.fiscal_year, period.quarter
