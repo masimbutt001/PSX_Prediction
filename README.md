@@ -101,6 +101,12 @@ uv run psx model shared-train            # train and save the forecast model
 
 The dashboard keeps `psx.exe` open on Windows. Stop it before you run `uv sync` again.
 
+### Menu for Windows
+Double-click `psx_menu.bat` in the project folder, type a number and press Enter. It opens and
+stops the dashboard, runs the daily update, forecasts a stock, shows the ranking, paper trading
+and the other everyday commands, and takes any other `psx` command as text. For an icon on the
+desktop, right-click the file and choose Show more options > Send to > Desktop.
+
 ---
 
 ## Daily run on your computer
@@ -463,6 +469,7 @@ PSX_Prediction/
 │   ├── research/           # Research files, requests and videos
 │   └── pipeline.log        # One line per run
 ├── docs/                   # Design notes and the original phase specifications
+├── psx_menu.bat            # Menu of the everyday commands for Windows
 ├── scripts/                # Install the daily run on Windows or macOS
 ├── src/psx_predictor/
 │   ├── api/                # REST API
